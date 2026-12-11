@@ -23,7 +23,15 @@ Android-плеер и интернет-радио для саундтреков 
 
 - JDK 21;
 - Android SDK с build-tools 36.0.0 и platform 36;
+- Git LFS — индекс `beta-radio.bin` хранится через LFS;
 - переменная `ANDROID_HOME` или `local.properties` с `sdk.dir`.
+
+Перед сборкой из свежего клона:
+
+```powershell
+git lfs install
+git lfs pull
+```
 
 Debug-сборка preview:
 
@@ -89,7 +97,12 @@ Android player and internet radio for retro game soundtracks. The UI is a WebVie
 
 ## Build
 
-Requirements: JDK 21, Android SDK 36, and `ANDROID_HOME` or `local.properties`.
+Requirements: JDK 21, Android SDK 36, Git LFS for `beta-radio.bin`, and `ANDROID_HOME` or `local.properties`.
+
+```powershell
+git lfs install
+git lfs pull
+```
 
 ```powershell
 .\gradlew.bat :app:assemblePreviewDebug
