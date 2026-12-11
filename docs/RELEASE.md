@@ -41,7 +41,8 @@ Get-FileHash "app\build\outputs\apk\store\release\app-store-release.apk" -Algori
 3. Загрузите APK или AAB из release-сборки. Package должен быть уникальным, подпись — постоянной.
 4. Заполните карточку: `store/README.md`, `store/ru/`, `store/en/`.
 5. Загрузите иконку и минимум 3 скриншота.
-6. Укажите контакты и URL политики конфиденциальности.
+6. Укажите контакты и URL политики конфиденциальности:
+   `https://raw.githack.com/DuckWader/RetroRadio/main/docs/privacy-policy.html`.
 7. Отправьте на модерацию. Обычно до 7 дней, иногда до 2 недель.
 8. После одобрения проверьте установку из RuStore и обновление поверх предыдущей версии.
 

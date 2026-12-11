@@ -40,7 +40,7 @@ RuStore требует не меньше 3 скриншотов для теле�
 - **Категория:** «Музыка и аудио».
 - **Возрастной рейтинг:** 12+.
 - **Контакты:** сайт `https://github.com/DuckWader/RetroRadio` (RuStore принимает хотя бы один способ связи).
-- **Политика конфиденциальности:** нужен публичный URL. Черновик — `privacy-policy.ru.md`; после включения GitHub Pages будет `https://duckwader.github.io/RetroRadio/privacy-policy.html`.
+- **Политика конфиденциальности:** публичный URL — `https://raw.githack.com/DuckWader/RetroRadio/main/docs/privacy-policy.html` (рендерится как HTML). Резервные варианты: GitHub Pages `https://duckwader.github.io/RetroRadio/privacy-policy.html` и markdown-файл `https://github.com/DuckWader/RetroRadio/blob/main/store/privacy-policy.ru.md`.
 - **Иконка:** `icon-512.png`, 512×512, PNG, непрозрачная.
 - **Скриншоты:** минимум 3 из `screenshots/phone/`.
 - **APK/AAB:** release-подпись, уникальный package, versionCode больше предыдущего. Текущая preview-сборка **не подходит**: package `app.retroradio.preview`, debug-подпись.

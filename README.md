@@ -2,7 +2,7 @@
 
 Android-плеер и интернет-радио для саундтреков из ретро-игр. Интерфейс — WebView, плеер и загрузки — нативный Android-сервис.
 
-**Статус:** бета. Публикуется как preview-сборка `app.retroradio.preview`, которая ставится рядом с основной версией.
+**Статус:** бета. Для тестов собирается preview-вариант `app.retroradio.preview`, для магазина — `store` с package `app.retroradio`.
 
 ## Возможности
 
@@ -72,7 +72,7 @@ GitHub: https://github.com/DuckWader/RetroRadio
 
 Android player and internet radio for retro game soundtracks. The UI is a WebView; playback and downloads run in a native Android service.
 
-**Status:** beta. Distributed as the `app.retroradio.preview` build, which can be installed alongside the main app.
+**Status:** beta. The preview build `app.retroradio.preview` is for testing; the `store` build uses the production package `app.retroradio`.
 
 ## Features
 
