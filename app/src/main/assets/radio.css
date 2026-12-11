@@ -1,0 +1,439 @@
+html,body { height:100%; margin:0; overflow:hidden; background:#191626 }
+#retro-radio-preview {
+  display:grid; height:100%; grid-template-columns:minmax(0,1fr); justify-items:center;
+  --rr-bg:#191626; --rr-panel:#262137; --rr-deep:#14111f;
+  --rr-cream:#fff0d7; --rr-muted:#c6b3de; --rr-mint:#99f3c9;
+  --rr-line:#483c5f; --rr-orange:#ffbc76;
+  --rr-crt-ink:#b2eacb; --rr-crt-border:#5f9783; --rr-crt-face:#171424;
+  --rr-crt-active:#1e302e; --rr-crt-press:#29413a;
+}
+#retro-radio-preview * { box-sizing:border-box }
+#retro-radio-preview [hidden] { display:none !important }
+#retro-radio-preview .rr-app {
+  position:relative; isolation:isolate; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto;
+  width:100%; height:100%; min-height:0;
+  background:var(--rr-bg); color:var(--rr-cream); overflow:hidden;
+  font:400 14px/1.4 Inter, "Segoe UI", sans-serif;
+}
+#retro-radio-preview .rr-header { display:flex; align-items:center; justify-content:space-between; min-height:64px; padding:10px 15px; gap:9px }
+#retro-radio-preview .rr-brand { color:var(--rr-orange); font:900 25px/1 "Courier New",monospace; letter-spacing:-1.4px; text-shadow:2px 2px #78454c }
+#retro-radio-preview .rr-headline { flex:1; min-width:0; margin:0; font-size:17px; font-weight:700 }
+#retro-radio-preview .rr-headline.rr-tab-title { font-size:25px; letter-spacing:-.5px }
+#retro-radio-preview .rr-main { padding:0 15px 16px; min-width:0; overflow:auto; overscroll-behavior:contain }
+#retro-radio-preview h2 { color:inherit; font:750 27px/1.12 Inter, "Segoe UI", sans-serif; letter-spacing:-.55px; margin:0 0 12px }
+#retro-radio-preview h3 { color:inherit; font:700 15px/1.3 Inter, "Segoe UI", sans-serif; margin:0 }
+#retro-radio-preview p { margin:0 }
+#retro-radio-preview .rr-muted { color:var(--rr-muted); font-size:12px }
+#retro-radio-preview .rr-stack { display:grid; grid-template-columns:minmax(0,1fr); gap:10px }
+#retro-radio-preview .rr-flex { display:flex; align-items:center; gap:7px; flex-wrap:wrap }
+#retro-radio-preview .rr-between { display:flex; align-items:center; justify-content:space-between; gap:8px }
+#retro-radio-preview .rr-full { width:100% }
+#retro-radio-preview button, #retro-radio-preview select, #retro-radio-preview input {
+  font:inherit; color:inherit; accent-color:var(--rr-mint)
+}
+#retro-radio-preview button {
+  min-height:40px; border:1px solid transparent; border-radius:4px; padding:7px 10px;
+  background:var(--rr-panel); color:var(--rr-cream); font-weight:650;
+}
+#retro-radio-preview button:not(.rr-track,.rr-cover,.rr-dot) {
+  --rr-button-edge:var(--rr-crt-border);
+  --rr-button-face:var(--rr-crt-face);
+  position:relative; isolation:isolate; border-color:transparent; border-radius:0;
+  background:none; color:var(--rr-crt-ink);
+}
+#retro-radio-preview button:not(.rr-track,.rr-cover,.rr-dot)::before,
+#retro-radio-preview button:not(.rr-track,.rr-cover,.rr-dot)::after {
+  content:""; position:absolute; pointer-events:none;
+  clip-path:polygon(
+    5px 0,calc(100% - 5px) 0,calc(100% - 5px) 2px,calc(100% - 2px) 2px,
+    calc(100% - 2px) 5px,100% 5px,100% calc(100% - 5px),calc(100% - 2px) calc(100% - 5px),
+    calc(100% - 2px) calc(100% - 2px),calc(100% - 5px) calc(100% - 2px),calc(100% - 5px) 100%,
+    5px 100%,5px calc(100% - 2px),2px calc(100% - 2px),2px calc(100% - 5px),0 calc(100% - 5px),
+    0 5px,2px 5px,2px 2px,5px 2px
+  );
+}
+#retro-radio-preview button:not(.rr-track,.rr-cover,.rr-dot)::before {
+  inset:-1px; z-index:-2; background:var(--rr-button-edge);
+}
+#retro-radio-preview button:not(.rr-track,.rr-cover,.rr-dot)::after {
+  inset:0; z-index:-1; background:var(--rr-button-face);
+}
+#retro-radio-preview button:not(.rr-track,.rr-cover,.rr-dot):is(.rr-primary,.rr-on,.rr-rejected,[aria-pressed="true"],[aria-current="page"]) {
+  --rr-button-edge:var(--rr-mint);
+  --rr-button-face:var(--rr-crt-active);
+  color:var(--rr-mint);
+}
+#retro-radio-preview button.rr-primary:not(:disabled)::after { inset:1px }
+#retro-radio-preview button:not(.rr-track,.rr-cover,.rr-dot):hover:not(:disabled) {
+  --rr-button-edge:var(--rr-mint);
+  --rr-button-face:var(--rr-crt-active);
+}
+#retro-radio-preview button:not(.rr-track,.rr-cover,.rr-dot):active:not(:disabled) { --rr-button-face:var(--rr-crt-press) }
+#retro-radio-preview button:disabled { opacity:.48 }
+#retro-radio-preview .rr-pixel {
+  display:inline-block; width:22px; height:22px; flex:none; vertical-align:middle; background:currentColor;
+  -webkit-mask:var(--rr-glyph) center / 100% 100% no-repeat;
+  mask:var(--rr-glyph) center / 100% 100% no-repeat;
+}
+#retro-radio-preview .rr-with-icon { display:inline-flex; align-items:center; justify-content:center; gap:6px }
+#retro-radio-preview .rr-with-icon .rr-pixel { width:16px; height:16px }
+#retro-radio-preview button:is(.rr-track,.rr-cover,.rr-dot):hover { border-color:var(--rr-line); filter:brightness(1.17) }
+#retro-radio-preview button:focus-visible, #retro-radio-preview input:focus-visible, #retro-radio-preview select:focus-visible { outline:2px solid var(--rr-mint); outline-offset:2px }
+#retro-radio-preview button.rr-icon { display:inline-grid; place-items:center; min-width:40px; padding:5px }
+#retro-radio-preview button.rr-chip { min-height:36px; font-size:12px }
+#retro-radio-preview .rr-platform-mode { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.36fr); gap:8px }
+#retro-radio-preview .rr-platform-mode button { position:relative; min-height:44px; min-width:0; padding:5px 3px; line-height:1.18 }
+#retro-radio-preview .rr-platform-mode [data-action="platform-picker"] { padding-right:21px }
+#retro-radio-preview .rr-platform-count { position:absolute; top:3px; right:3px; display:grid; place-items:center; width:18px; height:18px; border-radius:50%; background:var(--rr-deep); color:var(--rr-mint); font-size:10px; font-weight:800 }
+#retro-radio-preview .rr-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+#retro-radio-preview button.rr-settings { font-size:20px }
+#retro-radio-preview input[type="search"], #retro-radio-preview select {
+  border:1px solid var(--rr-line); background:var(--rr-panel); border-radius:9px; padding:8px 10px; min-height:42px; min-width:0;
+}
+#retro-radio-preview input::placeholder { color:var(--rr-muted) }
+#retro-radio-preview #rr-query { margin-top:5px; -webkit-appearance:none; appearance:none }
+#retro-radio-preview .rr-hero { width:100%; height:100%; object-fit:cover; object-position:center 57%; border-radius:12px; image-rendering:pixelated; display:block; background:var(--rr-panel) }
+#retro-radio-preview .rr-visualizer { position:relative; overflow:hidden; width:100%; aspect-ratio:4/3; border-radius:12px; background:var(--rr-deep); touch-action:pan-y; user-select:none; cursor:grab }
+#retro-radio-preview .rr-visualizer img, #retro-radio-preview .rr-cover img { pointer-events:none }
+#retro-radio-preview .rr-visual-track { position:absolute; inset:0; display:flex; transition:transform 220ms ease-out; will-change:transform }
+#retro-radio-preview .rr-visualizer:has(.rr-visual-track:focus-visible) { outline:2px solid var(--rr-mint); outline-offset:-3px }
+#retro-radio-preview .rr-visual-slide { flex:0 0 100%; position:relative; overflow:hidden; background:radial-gradient(ellipse at 50% 100%,#2d2350,var(--rr-deep) 75%) }
+#retro-radio-preview .rr-visual-hud {
+  position:absolute; inset:0; z-index:1; opacity:0; visibility:hidden; pointer-events:none;
+  transition:opacity 240ms ease,visibility 0s linear 240ms;
+}
+#retro-radio-preview .rr-visual-hud.is-visible { opacity:1; visibility:visible; transition-delay:0s }
+#retro-radio-preview .rr-visual-hud.is-visible :is(.rr-visual-dots,.rr-expand-visual) { pointer-events:auto }
+#retro-radio-preview .rr-visual-dots {
+  display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:1px;
+  position:absolute; top:6px; left:50%; transform:translateX(-50%);
+  width:min(360px,calc(100% - 104px));
+}
+#retro-radio-preview button.rr-dot { display:grid; place-items:center; min-height:30px; min-width:0; width:100%; padding:0; background:none }
+#retro-radio-preview .rr-dot span { width:min(6px,100%); height:6px; border-radius:50%; background:var(--rr-muted); box-shadow:0 0 2px 1px var(--rr-deep) }
+#retro-radio-preview .rr-dot[aria-pressed="true"] span { background:var(--rr-mint); width:min(13px,100%); border-radius:5px }
+#retro-radio-preview .rr-list { display:grid; gap:6px }
+#retro-radio-preview .rr-scroll-list { max-height:425px; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; padding-right:2px }
+#retro-radio-preview .rr-row {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px;
+  min-width:0; border-radius:10px; background:var(--rr-panel);
+}
+#retro-radio-preview .rr-row-actions { display:flex; align-items:center; gap:2px; padding-right:3px }
+#retro-radio-preview .rr-row-actions button.rr-icon { min-width:30px; width:30px; min-height:38px; padding:0 }
+#retro-radio-preview .rr-row-actions .rr-pixel { width:20px; height:20px }
+#retro-radio-preview .rr-track {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:8px;
+  text-align:left; min-width:0; min-height:54px; width:100%; padding:6px 8px; background:transparent;
+}
+#retro-radio-preview .rr-track:not(:has(.rr-time)) { grid-template-columns:auto minmax(0,1fr) }
+#retro-radio-preview .rr-row > .rr-icon { min-width:34px; margin-right:3px }
+#retro-radio-preview .rr-lead { display:flex; align-items:center; gap:6px }
+#retro-radio-preview .rr-rank { min-width:17px; color:var(--rr-orange); text-align:center; font-variant-numeric:tabular-nums; font-size:12px }
+#retro-radio-preview .rr-thumb { width:37px; height:37px; border-radius:6px; object-fit:cover; image-rendering:pixelated; background:var(--rr-line) }
+#retro-radio-preview .rr-copy { display:grid; min-width:0; gap:1px }
+#retro-radio-preview .rr-fact-row { display:grid; gap:3px; padding:9px 12px; border-left:3px solid var(--rr-mint); }
+#retro-radio-preview .rr-fact-row strong, #retro-radio-preview .rr-fact-row small { color:var(--rr-muted); font-size:12px; }
+#retro-radio-preview .rr-copy span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#retro-radio-preview .rr-time { font-size:12px; color:var(--rr-muted); font-variant-numeric:tabular-nums }
+#retro-radio-preview .rr-footer { background:var(--rr-deep) }
+#retro-radio-preview .rr-mini { display:grid; grid-template-columns:minmax(0,1fr) repeat(3,40px); gap:2px; align-items:center; margin:6px 9px; padding:1px; border-radius:10px; background:var(--rr-panel) }
+#retro-radio-preview .rr-mini .rr-track { min-height:47px }
+#retro-radio-preview .rr-mini .rr-pixel { width:22px; height:22px }
+#retro-radio-preview .rr-nav { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:3px; border-top:1px solid var(--rr-line); padding:4px 5px 8px }
+#retro-radio-preview .rr-nav button { display:grid; justify-items:center; gap:2px; min-width:0; padding:4px 0; font-size:11px }
+@media(max-width:360px) { #retro-radio-preview .rr-nav button { font-size:10px } }
+#retro-radio-preview .rr-nav .rr-pixel { width:23px; height:23px }
+#retro-radio-preview .rr-platform-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+#retro-radio-preview .rr-platform-grid button { display:grid; justify-items:center; gap:7px; padding:10px 4px }
+#retro-radio-preview .rr-platform-grid img { display:block; width:min(100%,142px); height:46px; object-fit:contain }
+#retro-radio-preview .rr-platform-more { justify-self:start }
+#retro-radio-preview .rr-cover { position:relative; margin:0 auto 12px; max-width:320px; aspect-ratio:1.21; background:var(--rr-panel); border:1px solid var(--rr-line); border-radius:12px; overflow:hidden }
+#retro-radio-preview button.rr-cover { display:block; padding:0; width:100%; touch-action:none; user-select:none; cursor:grab }
+#retro-radio-preview .rr-cover > img { width:100%; height:100%; object-fit:cover; image-rendering:pixelated }
+@media(prefers-reduced-motion:reduce) {
+  #retro-radio-preview .rr-visual-track, #retro-radio-preview .rr-visual-hud, #retro-radio-preview .rr-player-panel { transition:none !important }
+}
+#retro-radio-preview .rr-now { text-align:center; margin-bottom:10px }
+#retro-radio-preview :is(.rr-player-title,.rr-player-details) {
+  width:100%; max-width:var(--rr-cover-width); margin:0 auto 4px; overflow:hidden; white-space:nowrap;
+}
+#retro-radio-preview .rr-now .rr-player-details { margin:0 auto }
+#retro-radio-preview .rr-title-strip { display:inline-flex; width:max-content; vertical-align:top; gap:32px }
+#retro-radio-preview .rr-beta-game {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:10px; align-items:center;
+  width:100%; min-width:0; box-sizing:border-box; min-height:44px; padding:6px 8px; text-align:start;
+}
+#retro-radio-preview .rr-beta-title { display:block; min-width:0; overflow:hidden; white-space:nowrap }
+#retro-radio-preview .rr-beta-game small { white-space:nowrap }
+#retro-radio-preview .rr-title-strip > [aria-hidden] { display:none }
+#retro-radio-preview .rr-title-overflow { text-align:start }
+#retro-radio-preview .rr-title-overflow .rr-title-strip {
+  animation:rr-title-scroll var(--rr-title-duration) linear infinite;
+}
+#retro-radio-preview .rr-title-overflow .rr-title-strip > [aria-hidden] { display:block }
+@keyframes rr-title-scroll { to { transform:translateX(calc(-50% - 16px)) } }
+@media(prefers-reduced-motion:reduce) {
+  #retro-radio-preview .rr-title-overflow { text-overflow:ellipsis }
+  #retro-radio-preview .rr-title-overflow .rr-title-strip { display:inline; animation:none }
+  #retro-radio-preview .rr-title-overflow .rr-title-strip > [aria-hidden] { display:none }
+}
+#retro-radio-preview .rr-seek { width:100%; margin:0; min-height:20px }
+#retro-radio-preview .rr-transport, #retro-radio-preview .rr-actions { display:flex; align-items:center; justify-content:space-between; gap:4px; margin:9px 0 }
+#retro-radio-preview .rr-transport button.rr-primary { min-width:65px; min-height:56px }
+#retro-radio-preview .rr-transport button.rr-primary .rr-pixel { width:28px; height:28px }
+#retro-radio-preview .rr-repeat-mark { position:absolute; inset:0; display:grid; place-items:center; font:900 12px/1 monospace; pointer-events:none }
+#retro-radio-preview .rr-transport [data-action="repeat"] { position:relative }
+#retro-radio-preview .rr-actions button { flex:1; padding:5px 1px; font-size:11px; display:grid; gap:3px; justify-items:center }
+#retro-radio-preview .rr-actions .rr-pixel { width:20px; height:20px }
+#retro-radio-preview .rr-empty { padding:20px 0; color:var(--rr-muted) }
+#retro-radio-preview .rr-player-panel {
+  position:absolute; z-index:2; inset:0; display:grid; grid-template-rows:auto minmax(0,1fr);
+  background:var(--rr-bg); transform:translateY(102%); visibility:hidden;
+  transition:transform 290ms cubic-bezier(.22,.8,.2,1), visibility 0s linear 290ms;
+}
+#retro-radio-preview .rr-player-panel.rr-expanded { transform:translateY(0); visibility:visible; transition-delay:0s }
+#retro-radio-preview .rr-player-head { position:relative; padding-top:18px; touch-action:none; user-select:none }
+#retro-radio-preview .rr-player-head .rr-timer-icon { align-content:center; min-width:42px; height:44px; padding:2px 5px; gap:0 }
+#retro-radio-preview .rr-timer-minutes { font:800 11px/1 monospace; font-variant-numeric:tabular-nums; letter-spacing:1px }
+#retro-radio-preview .rr-grab { position:absolute; top:8px; left:calc(50% - 16px); width:32px; height:4px; border-radius:3px; background:var(--rr-line) }
+#retro-radio-preview .rr-player-body {
+  min-height:0; padding:0 15px 12px; overflow:auto; overscroll-behavior:contain; container-type:size;
+  --rr-cover-width:320px;
+}
+@supports (height:1cqh) {
+  #retro-radio-preview .rr-player-body { --rr-cover-width:clamp(104px,calc(85cqh - 220px),320px) }
+}
+#retro-radio-preview .rr-player-controls {
+  position:sticky; top:0; z-index:1; display:flow-root; background:var(--rr-bg);
+}
+#retro-radio-preview .rr-player-body .rr-cover {
+  max-width:var(--rr-cover-width); isolation:isolate;
+}
+#retro-radio-preview .rr-canvas {
+  display:block; width:100%; height:100%; image-rendering:pixelated; pointer-events:none;
+}
+#retro-radio-preview .rr-canvas.rr-canvas-wave { image-rendering:auto }
+#retro-radio-preview .rr-pacman { display:block; width:104px; height:34px; image-rendering:pixelated }
+#retro-radio-preview .rr-loading { display:grid; place-items:center; min-height:100px }
+#retro-radio-preview .rr-loading-compact { min-height:44px }
+#retro-radio-preview .rr-game-loading { width:37px; min-height:37px }
+#retro-radio-preview .rr-game-loading .rr-pacman { width:37px; height:auto }
+#retro-radio-preview .rr-cover-loading, #retro-radio-preview .rr-full-loading {
+  position:absolute; inset:0; display:grid; place-items:center; pointer-events:none;
+}
+#retro-radio-preview button.rr-busy:disabled { opacity:1 }
+#retro-radio-preview .rr-busy .rr-pacman { width:78px; height:25.5px; margin-inline:auto }
+#retro-radio-preview button[data-action="start-radio"] { min-height:44px }
+@media (prefers-reduced-motion:reduce) {
+  #retro-radio-preview .rr-pacman { content:url("pacman-loader-still.png") }
+}
+#retro-radio-preview .rr-visual-slide .rr-canvas { padding:16px 10px 10px }
+#retro-radio-preview .rr-visual-slide .rr-canvas-spectrum { padding-inline:0 }
+#retro-radio-preview .rr-visual-slide canvas[data-effect^="wmp-"] { padding:0; object-fit:contain }
+#retro-radio-preview button.rr-expand-visual { position:absolute; top:8px; right:8px }
+#retro-radio-preview .rr-cover-effect { position:absolute; inset:auto 0 0; height:30%; background:linear-gradient(transparent,#100f1be0); pointer-events:none }
+#retro-radio-preview .rr-cover-effect:empty { display:none }
+#retro-radio-preview .rr-cover-only {
+  inset:0; height:auto; display:grid; place-items:center;
+  background:radial-gradient(ellipse at 50% 75%,#29223e,var(--rr-deep));
+}
+#retro-radio-preview .rr-cover-effect:not(.rr-cover-only):has(canvas:not(.rr-canvas-spectrum)) {
+  inset:0; height:100%; background:none;
+}
+#retro-radio-preview .rr-cover-effect canvas { position:absolute; inset:0 }
+#retro-radio-preview .rr-cover-effect canvas[data-effect^="wmp-"] { object-fit:cover }
+#retro-radio-preview .rr-cover-effect:not(.rr-cover-only) canvas[data-effect^="wmp-"] { mix-blend-mode:screen }
+#retro-radio-preview .rr-cover-only .rr-pixel { width:58px; height:58px }
+#retro-radio-preview .rr-effect-name {
+  position:absolute; top:10px; left:50%; transform:translateX(-50%); z-index:1;
+  padding:5px 10px; border-radius:4px; background:#14111fe8; color:var(--rr-cream);
+  opacity:0; transition:opacity 360ms ease; pointer-events:none; white-space:nowrap;
+}
+#retro-radio-preview .rr-effect-name.is-visible { opacity:1 }
+#retro-radio-preview .rr-full-visual { position:absolute; inset:0; z-index:6; background:#100f1b }
+#retro-radio-preview .rr-full-stage { position:absolute; inset:0; overflow:hidden; touch-action:none }
+#retro-radio-preview .rr-full-stage canvas {
+  position:absolute; inset:0; width:100%; height:100%; min-width:0; min-height:0; padding:0;
+}
+#retro-radio-preview .rr-full-stage canvas[data-effect^="wmp-"] { object-fit:contain }
+#retro-radio-preview .rr-full-stage.rr-ambience-fill canvas[data-effect^="wmp-"] { object-fit:cover; object-position:center }
+#retro-radio-preview .rr-full-hud {
+  position:absolute; inset:0; opacity:0; visibility:hidden; pointer-events:none;
+  transition:opacity 440ms ease, visibility 0s linear 440ms;
+}
+#retro-radio-preview .rr-full-hud.is-visible { opacity:1; visibility:visible; transition-delay:0s }
+#retro-radio-preview .rr-full-visual header {
+  position:absolute; top:0; left:0; right:0; display:flex; align-items:center; justify-content:space-between;
+  padding:calc(12px + var(--rr-safe-top,0px)) calc(15px + var(--rr-safe-right,0px)) 12px calc(15px + var(--rr-safe-left,0px));
+  background:linear-gradient(#100f1b,transparent); pointer-events:none;
+}
+#retro-radio-preview .rr-full-visual header button { pointer-events:auto }
+#retro-radio-preview .rr-full-controls {
+  position:absolute; inset:auto 0 0; display:flex; align-items:end; justify-content:space-between; gap:14px;
+  padding:30px calc(15px + var(--rr-safe-right,0px)) calc(14px + var(--rr-safe-bottom,0px)) calc(15px + var(--rr-safe-left,0px));
+  background:linear-gradient(transparent,#100f1bf0);
+}
+#retro-radio-preview .rr-full-controls:empty { display:none }
+#retro-radio-preview .rr-full-title { display:grid; gap:2px; min-width:0 }
+#retro-radio-preview .rr-full-title strong {
+  font-size:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+#retro-radio-preview .rr-full-transport { display:flex; gap:6px; flex:none; pointer-events:auto }
+#retro-radio-preview .rr-full-hud:not(.is-visible) :is(header button,.rr-full-transport) { pointer-events:none }
+@media (prefers-reduced-motion:reduce) {
+  #retro-radio-preview .rr-full-hud { transition:none }
+}
+#retro-radio-preview .rr-inline-queue { margin-top:8px }
+#retro-radio-preview .rr-inline-queue > .rr-full { margin-top:8px }
+#retro-radio-preview .rr-game-feedback { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+#retro-radio-preview .rr-game-feedback button { min-width:0; min-height:44px; padding:5px 3px; font-size:12px }
+#retro-radio-preview .rr-game-feedback .rr-with-icon { white-space:nowrap; gap:4px }
+#retro-radio-preview .rr-inline-queue h3 { margin:8px 0 5px }
+#retro-radio-preview .rr-inline-queue button { scroll-margin-block-start:var(--rr-player-buttons-height,0px) }
+#retro-radio-preview .rr-history .rr-track { opacity:.72; filter:saturate(.45) }
+#retro-radio-preview .rr-home-choice { display:flex; align-items:center; gap:8px; text-align:start; font-size:inherit }
+#retro-radio-preview .rr-row.rr-current-row { box-shadow:inset 3px 0 var(--rr-mint); background:var(--rr-crt-active) }
+#retro-radio-preview .rr-control .rr-select {
+  display:flex; align-items:center; justify-content:space-between; text-align:start;
+  gap:7px; max-width:60%; min-width:0;
+}
+#retro-radio-preview .rr-control input[type="number"] {
+  width:78px; height:auto; min-height:36px; padding:7px; border:1px solid var(--rr-line); border-radius:6px; background:var(--rr-deep);
+}
+#retro-radio-preview .rr-control small { display:block; color:var(--rr-muted) }
+#retro-radio-preview button.rr-folder { text-align:left; width:100% }
+#retro-radio-preview button.rr-folder-reset { justify-self:start }
+#retro-radio-preview button[data-action="start-radio"][aria-pressed="true"] { --rr-button-edge:var(--rr-mint); --rr-button-face:#245847; color:#e0ffed }
+#retro-radio-preview .rr-control { display:flex; align-items:center; justify-content:space-between; gap:10px; border-radius:10px; background:var(--rr-panel); padding:10px 12px; min-height:48px }
+#retro-radio-preview .rr-control input { width:19px; height:19px; flex-shrink:0 }
+#retro-radio-preview .rr-overlay { position:absolute; z-index:3; inset:0; display:grid; align-items:end; background:#100d1ab5 }
+#retro-radio-preview .rr-sheet { border:1px solid var(--rr-line); border-radius:18px 18px 0 0; padding:14px; background:var(--rr-bg); display:grid; gap:8px }
+#retro-radio-preview .rr-sheet .rr-control { min-height:39px; padding-block:5px }
+#retro-radio-preview .rr-confirm { display:grid; grid-template-columns:1fr 1fr; gap:8px }
+#retro-radio-preview .rr-pick-list { display:grid; gap:6px; max-height:315px; overflow:auto; overscroll-behavior:contain; padding:2px 4px 2px 2px }
+#retro-radio-preview .rr-choice-list { max-height:min(430px,calc(100dvh - 92px)) }
+#retro-radio-preview .rr-choice-list button { text-align:start }
+#retro-radio-preview .rr-toast { z-index:4; position:absolute; inset:auto 15px 78px; padding:9px 12px; border-radius:9px; background:var(--rr-mint); color:var(--rr-deep); font-weight:650 }
+#retro-radio-preview .rr-player-panel.rr-expanded ~ .rr-toast { bottom:16px }
+
+@media (max-height:660px) {
+  #retro-radio-preview .rr-header { min-height:54px; padding-block:6px }
+  #retro-radio-preview .rr-player-head { padding-top:16px }
+}
+
+/* New Year theme, 10 December — 15 January */
+#retro-radio-preview.rr-newyear {
+  --rr-bg:#0d1b17;
+  --rr-panel:#1a2d25;
+  --rr-deep:#07110e;
+  --rr-cream:#fff4d2;
+  --rr-muted:#c4d4c8;
+  --rr-mint:#ffd36e;
+  --rr-line:#3e5c4a;
+  --rr-orange:#ffb26e;
+  --rr-crt-ink:#ffe6a4;
+  --rr-crt-border:#c49b4a;
+  --rr-crt-face:#14231d;
+  --rr-crt-active:#284a39;
+  --rr-crt-press:#356048;
+}
+#retro-radio-preview.rr-newyear .rr-app {
+  background:
+    radial-gradient(ellipse at 18% -12%,#24523d 0,transparent 48%),
+    radial-gradient(ellipse at 95% 112%,#4a222c 0,transparent 50%),
+    var(--rr-bg);
+}
+#retro-radio-preview.rr-newyear .rr-app::before,
+#retro-radio-preview.rr-newyear .rr-app::after {
+  content:""; position:absolute; inset:0; z-index:0; pointer-events:none; opacity:.55;
+}
+#retro-radio-preview.rr-newyear .rr-app::before {
+  background-image:
+    radial-gradient(circle,#fff 0 1px,transparent 1.5px),
+    radial-gradient(circle,#d9f5ff 0 1.2px,transparent 1.7px),
+    radial-gradient(circle,#ffe6ad 0 .8px,transparent 1.3px);
+  background-size:110px 110px,170px 170px,230px 230px;
+  background-position:0 0,40px 55px,90px 20px;
+  animation:rr-newyear-snow 24s linear infinite;
+}
+#retro-radio-preview.rr-newyear .rr-app::after {
+  background-image:
+    radial-gradient(circle,#fff 0 1.6px,transparent 2.1px),
+    radial-gradient(circle,#e7fbff 0 1.1px,transparent 1.6px);
+  background-size:260px 260px,340px 340px;
+  background-position:70px 0,20px 90px;
+  opacity:.32;
+  animation:rr-newyear-snow-slow 38s linear infinite;
+}
+@keyframes rr-newyear-snow {
+  to { background-position:35px 110px,-20px 170px,55px 230px }
+}
+@keyframes rr-newyear-snow-slow {
+  to { background-position:0 260px,-30px 340px }
+}
+#retro-radio-preview.rr-newyear :is(.rr-header,.rr-main,.rr-footer) {
+  position:relative; z-index:1;
+}
+#retro-radio-preview.rr-newyear .rr-header {
+  background:linear-gradient(90deg,#123026b8,transparent 72%);
+  border-bottom:1px solid #3e5c4a73;
+}
+#retro-radio-preview.rr-newyear .rr-brand {
+  color:#ffe5a2;
+  text-shadow:2px 2px #7e3030,-1px -1px #1b5c43;
+}
+#retro-radio-preview.rr-newyear .rr-brand::after {
+  content:" ❄"; font-size:.72em; vertical-align:top; color:#e8f9ff;
+  text-shadow:0 0 6px #a9e8ff,0 0 12px #6fd4ff;
+}
+#retro-radio-preview.rr-newyear .rr-visualizer {
+  border:1px solid #c49b4a59;
+  box-shadow:0 0 0 1px #07110e,0 12px 34px #0007;
+}
+#retro-radio-preview.rr-newyear .rr-row {
+  box-shadow:inset 0 0 0 1px #3e5c4a40;
+}
+#retro-radio-preview.rr-newyear .rr-row.rr-current-row {
+  box-shadow:inset 3px 0 #ffd36e,inset 0 0 0 1px #c49b4a4d;
+}
+#retro-radio-preview.rr-newyear .rr-nav {
+  border-top-color:#c49b4a52;
+  background:linear-gradient(180deg,#12241d,var(--rr-deep));
+}
+#retro-radio-preview.rr-newyear .rr-nav button[aria-current="page"] {
+  color:#ffe5a2;
+}
+#retro-radio-preview.rr-newyear .rr-player-panel {
+  background:
+    radial-gradient(ellipse at 50% 0,#1e4032 0,transparent 55%),
+    var(--rr-bg);
+}
+#retro-radio-preview.rr-newyear .rr-player-panel::before {
+  content:""; position:absolute; inset:0; z-index:0; pointer-events:none; opacity:.3;
+  background-image:
+    radial-gradient(circle,#fff 0 1px,transparent 1.5px),
+    radial-gradient(circle,#d9f5ff 0 1.2px,transparent 1.7px);
+  background-size:130px 130px,210px 210px;
+  background-position:20px 0,80px 50px;
+  animation:rr-newyear-snow 30s linear infinite;
+}
+#retro-radio-preview.rr-newyear :is(.rr-player-head,.rr-player-body) {
+  position:relative; z-index:1;
+}
+#retro-radio-preview.rr-newyear .rr-full-visual {
+  background:#07110e;
+}
+#retro-radio-preview.rr-newyear .rr-sheet {
+  border-color:#c49b4a80;
+  box-shadow:0 -12px 36px #0007;
+}
+#retro-radio-preview.rr-newyear .rr-toast {
+  background:#ffd36e; color:#15231c;
+}
+@media (prefers-reduced-motion:reduce) {
+  #retro-radio-preview.rr-newyear .rr-app::before,
+  #retro-radio-preview.rr-newyear .rr-app::after,
+  #retro-radio-preview.rr-newyear .rr-player-panel::before {
+    animation:none;
+  }
+}

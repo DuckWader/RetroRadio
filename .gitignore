@@ -1,0 +1,27 @@
+.gradle/
+.build-tools/
+.idea/
+**/build/
+build/
+local.properties
+
+# signing and secrets
+*.jks
+*.keystore
+keystore.properties
+.keys/
+
+# release artifacts and caches
+*.apk
+*.aab
+*.zip
+*.log
+__pycache__/
+*.pyc
+tools/track-analyzer/Results/
+tools/track-analyzer/dist/
+tools/playlist-editor/dist/
+
+# OS junk
+.DS_Store
+Thumbs.db

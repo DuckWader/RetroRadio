@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RetroRadio — редактор подборок</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">RetroRadio <span>подборки</span></div>
+    <div class="stats" id="stats">Каталог не загружен</div>
+    <button id="settings-toggle" class="secondary" type="button">Настройки</button>
+  </header>
+
+  <section id="settings" class="settings hidden">
+    <div class="settings-row">
+      <label>Папка Results анализатора
+        <input id="results-path" type="text" spellcheck="false" placeholder="D:\...\Results">
+      </label>
+      <label>Кэш аудио, МБ
+        <input id="cache-mb" type="number" min="10" max="2000" value="100">
+      </label>
+      <button id="rebuild" class="primary" type="button">Перестроить каталог</button>
+    </div>
+    <div id="settings-status" class="muted">Каталог читается из progress.sqlite анализатора.</div>
+  </section>
+
+  <main class="layout">
+    <section class="panel catalog">
+      <div class="panel-head">
+        <div class="catalog-title">
+          <button id="catalog-back" class="secondary hidden" type="button" title="Назад к играм">←</button>
+          <h2 id="catalog-heading">Игры</h2>
+        </div>
+        <span id="catalog-count" class="muted"></span>
+      </div>
+      <div class="filters">
+        <input id="query" type="search" placeholder="Поиск игры или трека" autocomplete="off">
+        <select id="platform"><option value="">Все платформы</option></select>
+        <select id="sort" class="hidden">
+          <option value="alpha">По алфавиту</option>
+          <option value="popular">По популярности</option>
+        </select>
+      </div>
+      <div id="tracks" class="track-list"></div>
+    </section>
+
+    <section class="panel editor">
+      <div class="panel-head">
+        <h2>Подборка</h2>
+        <button id="new-playlist" class="secondary" type="button">Новая</button>
+      </div>
+      <div id="playlist-tabs" class="tabs"></div>
+      <div class="meta">
+        <label>Название
+          <input id="playlist-title" type="text" maxlength="100" placeholder="Например, Лучшее с Mega Drive">
+        </label>
+        <label>ID
+          <input id="playlist-id" type="text" maxlength="80" spellcheck="false" placeholder="mega-drive-best">
+        </label>
+        <label>Описание
+          <textarea id="playlist-description" rows="2" maxlength="300" placeholder="Короткое описание подборки"></textarea>
+        </label>
+      </div>
+      <div class="editor-actions">
+        <button id="save-playlist" class="primary" type="button">Сохранить подборку</button>
+        <a id="download" class="button secondary" href="/api/playlists/download">Скачать playlists.json</a>
+        <label class="button secondary">Импорт
+          <input id="import-file" type="file" accept=".json,application/json" hidden>
+        </label>
+        <button id="delete-playlist" class="danger" type="button">Удалить</button>
+      </div>
+      <div class="selected-head">
+        <h3>Треки <span id="selected-count" class="muted"></span></h3>
+        <div class="actions">
+          <button id="shuffle" class="secondary" type="button" title="Перемешать выбранные треки">Перемешать</button>
+          <button id="clear" class="secondary" type="button">Очистить</button>
+        </div>
+      </div>
+      <div id="selected" class="track-list selected"></div>
+    </section>
+  </main>
+
+  <footer class="player">
+    <div class="now" id="now">Ничего не играет</div>
+    <audio id="audio" controls preload="none"></audio>
+  </footer>
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+Публикация индекса и подборок в GitHub Releases
+
+1. Установите и авторизуйте GitHub CLI:
+   winget install --id GitHub.cli -e
+   gh auth login
+
+2. Соберите характеристики и индекс для одной платформы, например Mega Drive:
+   RetroRadio-Analyzer.exe --platform gen
+   python build-preview-index.py Results mega-catalog.js
+
+   В папке рядом появятся:
+   - beta-radio.bin
+   - mega-catalog.js
+   - mega-catalog.json
+
+3. Опубликуйте индекс в релиз с тегом index:
+   python publish-index.py --repo DuckWader/retroradio-index --tag index --version 1 ^
+       --bin beta-radio.bin --catalog mega-catalog.json
+
+4. Подборки автора:
+   - возьмите ID треков из Results/Genesis-over-30s.csv;
+   - заполните playlists-source.json по образцу playlists-source.example.json;
+   - соберите файл:
+     python build-playlists.py --source playlists-source.json --results Results ^
+         --output playlists.json
+   - опубликуйте:
+     python publish-playlists.py --repo DuckWader/retroradio-index --tag playlists ^
+         --playlists playlists.json
+
+5. Пропишите URL в gradle.properties:
+   betaIndexUrl=https://github.com/DuckWader/retroradio-index/releases/download/index/index.json
+   playlistsUrl=https://github.com/DuckWader/retroradio-index/releases/download/playlists/playlists.json
+
+6. Пересоберите APK. При запуске приложение скачает индекс, проверит размер и
+   SHA-256, затем загрузит список подборок. Без сети останется встроенный индекс
+   и последние сохранённые подборки.
+
+Важно: репозиторий должен быть публичным. Для следующего обновления индекса
+увеличьте --version; тег index можно оставить тем же, файлы перезапишутся.

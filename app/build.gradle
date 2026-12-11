@@ -1,0 +1,59 @@
+plugins {
+    id 'com.android.application'
+}
+
+def betaIndexUrl = (project.findProperty('betaIndexUrl') ?: '').toString()
+def playlistsUrl = (project.findProperty('playlistsUrl') ?: '').toString()
+
+android {
+    namespace 'app.retroradio'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+
+    defaultConfig {
+        applicationId 'app.retroradio'
+        targetSdk 36
+        versionCode 19
+        versionName '0.2.16'
+        buildConfigField 'String', 'BETA_INDEX_URL', "\"${betaIndexUrl}\""
+        buildConfigField 'String', 'PLAYLISTS_URL', "\"${playlistsUrl}\""
+    }
+
+    flavorDimensions += 'androidSupport'
+    productFlavors {
+        preview {
+            dimension 'androidSupport'
+            minSdk 24
+            applicationIdSuffix '.preview'
+            versionCode 28
+            versionName '0.2.25-beta'
+        }
+        modern {
+            dimension 'androidSupport'
+            minSdk 33
+        }
+        compat {
+            dimension 'androidSupport'
+            minSdk 24
+        }
+    }
+
+    compileOptions {
+        coreLibraryDesugaringEnabled true
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildFeatures {
+        buildConfig true
+    }
+}
+
+dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
+    implementation 'androidx.core:core:1.9.0'
+    implementation 'androidx.media3:media3-exoplayer:1.8.0'
+    implementation 'androidx.media3:media3-session:1.8.0'
+    implementation 'com.google.guava:guava:33.3.1-android'
+    implementation 'org.jsoup:jsoup:1.18.3'
+    implementation 'com.mpatric:mp3agic:0.9.1'
+}

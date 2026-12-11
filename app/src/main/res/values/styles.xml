@@ -1,0 +1,7 @@
+<resources>
+    <style name="RetroRadioTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#191626</item>
+        <item name="android:colorAccent">#99F3C9</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
