@@ -5,6 +5,12 @@ plugins {
 def betaIndexUrl = (project.findProperty('betaIndexUrl') ?: '').toString()
 def playlistsUrl = (project.findProperty('playlistsUrl') ?: '').toString()
 
+def keystorePropertiesFile = rootProject.file('keystore.properties')
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
 android {
     namespace 'app.retroradio'
     compileSdk 36
@@ -17,6 +23,24 @@ android {
         versionName '0.2.16'
         buildConfigField 'String', 'BETA_INDEX_URL', "\"${betaIndexUrl}\""
         buildConfigField 'String', 'PLAYLISTS_URL', "\"${playlistsUrl}\""
+    }
+
+    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            release {
+                storeFile rootProject.file(keystoreProperties['storeFile'])
+                storePassword keystoreProperties['storePassword']
+                keyAlias keystoreProperties['keyAlias']
+                keyPassword keystoreProperties['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (keystorePropertiesFile.exists()) signingConfig signingConfigs.release
+            minifyEnabled false
+        }
     }
 
     flavorDimensions += 'androidSupport'
@@ -35,6 +59,20 @@ android {
         compat {
             dimension 'androidSupport'
             minSdk 24
+        }
+        store {
+            dimension 'androidSupport'
+            minSdk 24
+            versionCode 100
+            versionName '0.3.0'
+        }
+    }
+
+    sourceSets {
+        // The public build uses the beta index and UI assets from the preview flavor,
+        // but keeps the production package name and label.
+        store {
+            assets.srcDirs += 'src/preview/assets'
         }
     }
 
