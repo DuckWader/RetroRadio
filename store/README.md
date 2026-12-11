@@ -10,8 +10,8 @@ store/
   screenshots/phone/         7 скриншотов 1079×2265
   ru/                        название, краткое и полное описание, теги, release notes
   en/                        то же на английском
-  privacy-policy.ru.md       черновик политики конфиденциальности
-  privacy-policy.en.md
+  privacy-policy.ru.md       политика конфиденциальности (RU)
+  privacy-policy.en.md       политика конфиденциальности (EN)
   contacts.md                контакты для карточки
 ```
 
@@ -35,7 +35,7 @@ RuStore требует не меньше 3 скриншотов для теле�
 
 - **Название:** `store/ru/title.txt` — 23 символа, лимит 30.
 - **Краткое описание:** `store/ru/short-description.txt` — до 80 символов.
-- **Полное описание:** `store/ru/full-description.md` — до 4000 символов.
+- **Полное описание:** `store/ru/full-description.txt` — вставлять в форму RuStore (без Markdown). `full-description.md` — версия для репозитория.
 - **Теги:** `store/ru/keywords.txt` — 5 штук.
 - **Категория:** «Музыка и аудио».
 - **Возрастной рейтинг:** 12+.
