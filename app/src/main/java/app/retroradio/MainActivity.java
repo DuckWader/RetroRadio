@@ -254,6 +254,10 @@ public final class MainActivity extends Activity {
                 var link = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.vizzed.com/videogamemusic/"))
                         .addCategory(Intent.CATEGORY_BROWSABLE);
                 startActivity(Intent.createChooser(link, AppText.text(this, "Открыть Vizzed", "Open Vizzed")));
+            } else if (command.equals("openGithub")) {
+                var link = new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/DuckWader/RetroRadio"))
+                        .addCategory(Intent.CATEGORY_BROWSABLE);
+                startActivity(Intent.createChooser(link, AppText.text(this, "Открыть GitHub", "Open GitHub")));
             } else if (radio != null) {
                 if (command.equals("save") || (command.equals("autoDownload") && data.optBoolean("enabled"))) {
                     requestDownloadNotifications();

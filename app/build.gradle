@@ -49,8 +49,8 @@ android {
             dimension 'androidSupport'
             minSdk 24
             applicationIdSuffix '.preview'
-            versionCode 28
-            versionName '0.2.25-beta'
+            versionCode 29
+            versionName '0.2.26-beta'
         }
         modern {
             dimension 'androidSupport'

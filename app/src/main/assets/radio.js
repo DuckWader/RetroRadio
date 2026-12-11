@@ -211,10 +211,6 @@
       return;
     }
     if (state.home==="top") { loadTop(radioChart()); return; }
-    if (state.home==="recommendations") {
-      if (force || more) loadRecommendations(more);
-      return;
-    }
     if (state.home==="playlists") {
       loadPlaylists(force);
       return;
@@ -314,7 +310,7 @@
     const style=mode?.bandwidth ? " rr-canvas-spectrum" : mode?.renderer ? " rr-canvas-wave" : "";
     return `<canvas class="rr-canvas${style}" width="${mode?.bandwidth ? 75 : 76}" height="16" aria-hidden="true" data-effect="${effect}"></canvas>`;
   }
-  const homeChoices=[["top","Топ треков"],["radio","Случайные треки"],["liked","Любимые треки"],["recommendations","Рекомендации"],["games","Игры"]];
+  const homeChoices=[["top","Топ треков"],["radio","Случайные треки"],["liked","Любимые треки"],["games","Игры"]];
   if (beta) homeChoices.push(["playlists","Подборки автора"],["beta","Рекомендации beta"]);
   const timerChoices=sleepOptions.map(minutes => [String(minutes),minutes ? minutes+" мин" : "Выключен"]);
   const allPlatformChoices=beta ? platformEntries : [["","Все платформы"],...platformEntries];
@@ -713,6 +709,7 @@
       content=`<p><strong>RetroRadio ${escape(state.version)}</strong> · 2026</p>
         <p>Автор <strong>Duck Wader</strong></p><p>Помощник в разработке <strong>Codex (OpenAI)</strong></p>
         <p>Источник музыки</p>${button("open-source","Vizzed Video Game Music") }
+        <p>Проект</p>${button("open-github","GitHub проекта")}
         <p>Визуализация <strong>Webamp · Wave.js · WMP Legacy Visualizers (MIT)</strong></p>`;
     } else if (kind==="delete") {
       title="Удалить скачанный трек?";
@@ -730,7 +727,8 @@
         +soundtrackButton(byId.get(state.queue[index]));
     } else {
       title=byId.get(id).title;
-      content=button("play-next","Играть следующим","",`data-id="${id}"`)+button("enqueue","Добавить в очередь","",`data-id="${id}"`)
+      content=button("radio-by-track",withIcon("radio","Радио по треку"),"",`data-id="${id}"`)
+        +button("play-next","Играть следующим","",`data-id="${id}"`)+button("enqueue","Добавить в очередь","",`data-id="${id}"`)
         +soundtrackButton(byId.get(id))
         +button("like",state.liked.has(id) ? "Убрать лайк" : "Поставить лайк","",`data-id="${id}"`)
         +button("dislike",state.disliked.has(id) ? "Убрать дизлайк" : "Поставить дизлайк","",`data-id="${id}"`)
@@ -921,6 +919,15 @@
       shown:recommendations ? rows.slice(Math.max(0,first-240),first).map(track=>track.id) : []});
   }
 
+  function startTrackRadio(track) {
+    if (!track) return;
+    state.sheet=null;
+    const keys=selectedPlatforms();
+    const systems=keys.includes(track.platform) ? keys : [...keys, track.platform];
+    notify("Собираем радио по треку…");
+    send("trackRadio",{track,platforms:systems});
+  }
+
   function startDownloads(id=state.saved.values().next().value) {
     if (!id) return;
     send("playDownloads",{id});
@@ -1005,6 +1012,7 @@
     "open-select"(control) { state.sheet={kind:"select",id:control.dataset.select}; },
     "choose-option"(control) { selectOption(control.dataset.value); },
     "open-source"() { send("openSource"); },
+    "open-github"() { send("openGithub"); },
     "choose-folder"() { send("chooseFolder"); },
     "default-folder"() { send("defaultFolder"); },
     "full-visual"() {
@@ -1099,6 +1107,7 @@
       const home=state.page==="radio" && !state.game;
       start(home ? homeTracks() : activeList(),id,home && homeFeeds.has(state.home) ? state.home : "");
     },
+    "radio-by-track"(control) { startTrackRadio(byId.get(control.dataset.id)); },
     "play-top"() { start(chartTracks()); },
     "play-library"() {
       if (state.library==="saved") startDownloads();
@@ -1490,13 +1499,8 @@
     if (beta && state.betaRadio && !playBetaWhenReady) {
       const model=homeFeeds.get("beta");
       if (model.lastBatch!==data.recommendationBatch || model.id!==data.recommendationFeedId) {
-        requests.delete(model.token);
-        const previous=model.rows;
-        model.rows=data.recommendationAdditions || [];
-        Object.assign(model,{id:data.recommendationFeedId,lastBatch:data.recommendationBatch,page:1,pages:1,loading:false,error:""});
-        addTracks(model.rows);
-        rememberBeta(model.rows);
-        discardQueueOnly(previous.map(track=>track.id));
+        model.lastBatch=data.recommendationBatch;
+        model.id=data.recommendationFeedId;
       }
     }
     const recommendations=homeFeeds.get("recommendations");

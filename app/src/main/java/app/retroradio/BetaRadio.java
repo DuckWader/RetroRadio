@@ -191,6 +191,41 @@ final class BetaRadio {
         }
         return result;
     }
+
+    /** Tracks that sound closest to the given track, strongest first. */
+    List<VizzedCatalog.Track> similar(String trackId, RadioService.RadioFilters filters, int limit) {
+        Integer seed=byId.get(trackId);
+        if(seed==null || limit<=0) return List.of();
+        boolean[] allowed=new boolean[games.length];
+        for(int i=0;i<games.length;i++) allowed[i]=filters.platforms().contains(games[i].platform);
+        double[] scores=new double[songs.length];
+        vote(scores,allowed,neighbors,seed,trackWidth,1.0,seed);
+        var candidates=new ArrayList<Candidate>();
+        for(int i=0;i<songs.length;i++) {
+            Song s=songs[i];
+            if(i==seed || !allowed[s.game] || s.seconds<filters.minSeconds()
+                    || filters.rejectedGames().contains(games[s.game].key)
+                    || filters.rejected().contains(s.id)) continue;
+            double score=scores[i];
+            if(score<=0) continue;
+            candidates.add(new Candidate(i,0,score));
+        }
+        candidates.sort(Comparator.comparingDouble(Candidate::priority).reversed());
+        var result=new ArrayList<VizzedCatalog.Track>(limit);
+        var added=new HashSet<Integer>();
+        int[] counts=new int[games.length];
+        for(var candidate:candidates) {
+            if(result.size()>=limit) break;
+            if(counts[songs[candidate.index].game]>=3) continue;
+            append(candidate.index,result,counts);
+            added.add(candidate.index);
+        }
+        for(var candidate:candidates) {
+            if(result.size()>=limit) break;
+            if(!added.contains(candidate.index)) append(candidate.index,result,counts);
+        }
+        return result;
+    }
     private void append(int index,List<VizzedCatalog.Track> rows,int[] counts) {
         Song s=songs[index];
         Game g=games[s.game];

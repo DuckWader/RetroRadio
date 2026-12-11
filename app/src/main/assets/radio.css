@@ -366,10 +366,13 @@ html,body { height:100%; margin:0; overflow:hidden; background:#191626 }
   animation:rr-newyear-snow-slow 38s linear infinite;
 }
 @keyframes rr-newyear-snow {
-  to { background-position:35px 110px,-20px 170px,55px 230px }
+  to { background-position:0 220px,40px 225px,90px 250px }
 }
 @keyframes rr-newyear-snow-slow {
-  to { background-position:0 260px,-30px 340px }
+  to { background-position:70px 260px,20px 430px }
+}
+@keyframes rr-newyear-snow-player {
+  to { background-position:20px 260px,80px 260px }
 }
 #retro-radio-preview.rr-newyear :is(.rr-header,.rr-main,.rr-footer) {
   position:relative; z-index:1;
@@ -415,7 +418,7 @@ html,body { height:100%; margin:0; overflow:hidden; background:#191626 }
     radial-gradient(circle,#d9f5ff 0 1.2px,transparent 1.7px);
   background-size:130px 130px,210px 210px;
   background-position:20px 0,80px 50px;
-  animation:rr-newyear-snow 30s linear infinite;
+  animation:rr-newyear-snow-player 30s linear infinite;
 }
 #retro-radio-preview.rr-newyear :is(.rr-player-head,.rr-player-body) {
   position:relative; z-index:1;

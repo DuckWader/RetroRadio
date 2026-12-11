@@ -102,8 +102,12 @@ public final class RadioService extends MediaSessionService {
     private DownloadNotifications downloads;
     private List<String> stations = List.of();
     private boolean radio;
-    private enum FeedSource { STATION, RANDOM, RECOMMENDATIONS, BETA, GAMES }
+    private enum FeedSource { STATION, RANDOM, RECOMMENDATIONS, BETA, GAMES, TRACK }
     private List<Integer> betaSeeds = List.of();
+    private String trackRadioSeed = "";
+    private String trackRadioPlatform = "";
+    private String trackRadioGame = "";
+    private String trackRadioGameId = "";
     private boolean loadingBetaPreview, applyingBeta;
     private MediaItem betaLookahead;
     private FeedSource source = FeedSource.STATION;
@@ -456,6 +460,7 @@ public final class RadioService extends MediaSessionService {
                 stations = platformList(payload.optJSONArray("platforms"));
                 play(tracks, index);
             }
+            case "trackRadio" -> startTrackRadio(payload);
             case "moreRadio" -> {
                 if (radio && source != FeedSource.BETA && player.getMediaItemCount() - player.getCurrentMediaItemIndex() - 1 < RADIO_LOOKAHEAD) requestRadio(false);
             }
@@ -602,6 +607,10 @@ public final class RadioService extends MediaSessionService {
         loadingGame = "";
         recommendationFeedId = "";
         betaSeeds = List.of();
+        trackRadioSeed = "";
+        trackRadioPlatform = "";
+        trackRadioGame = "";
+        trackRadioGameId = "";
         recommendationSeen.clear();
         betaShownGames.clear();
         recommendationAdditions.clear();
@@ -622,6 +631,99 @@ public final class RadioService extends MediaSessionService {
         player.setMediaSources(sources(tracks), index, 0);
         player.prepare();
         player.play();
+    }
+
+    private void startTrackRadio(JSONObject payload) throws JSONException {
+        VizzedCatalog.Track seed = VizzedCatalog.Track.read(payload.getJSONObject("track"));
+        List<String> systems = new ArrayList<>(platformList(payload.optJSONArray("platforms")));
+        if (!seed.platform().isEmpty() && !systems.contains(seed.platform())) systems.add(seed.platform());
+        stations = List.copyOf(systems);
+        startingStation = true;
+        loadingRadio = true;
+        generation++;
+        changed();
+        radioWorker.execute(() -> {
+            if (destroyed) return;
+            List<VizzedCatalog.Track> rows;
+            try {
+                trackRadioSeed = seed.id();
+                trackRadioPlatform = seed.platform();
+                trackRadioGame = seed.game();
+                trackRadioGameId = seed.gameId();
+                rows = trackRadioBatch(radioFilters(stations, true), Set.of());
+            } catch (RuntimeException error) {
+                main.post(() -> {
+                    loadingRadio = false;
+                    startingStation = false;
+                    message("Не удалось собрать радио по треку");
+                    changed();
+                });
+                return;
+            }
+            List<VizzedCatalog.Track> result = rows;
+            main.post(() -> applyTrackRadio(seed, result));
+        });
+    }
+
+    private void applyTrackRadio(VizzedCatalog.Track seed, List<VizzedCatalog.Track> rows) {
+        if (destroyed) return;
+        loadingRadio = false;
+        startingStation = false;
+        try {
+            resetQueue(false);
+            trackRadioSeed = seed.id();
+            trackRadioPlatform = seed.platform();
+            trackRadioGame = seed.game();
+            trackRadioGameId = seed.gameId();
+            source = FeedSource.TRACK;
+            radio = true;
+            shuffle = false;
+            player.setShuffleModeEnabled(false);
+            if (betaListening != null) betaListening.selected(seed.id());
+            List<VizzedCatalog.Track> queue = new ArrayList<>(rows.size() + 1);
+            queue.add(seed);
+            for (VizzedCatalog.Track track : rows) {
+                if (!track.id().equals(seed.id())) queue.add(track);
+            }
+            play(queue, 0);
+            message("Радио по треку включено");
+        } catch (JSONException error) {
+            message("Не удалось добавить треки");
+        }
+        changed();
+    }
+
+    /** Builds a sound-similarity queue for the current track radio seed. */
+    private List<VizzedCatalog.Track> trackRadioBatch(RadioFilters filters, Set<String> existing) {
+        List<VizzedCatalog.Track> rows = new ArrayList<>();
+        try {
+            rows.addAll(BetaRadio.load(this).similar(trackRadioSeed, filters, 24));
+        } catch (IOException ignored) {
+            // The live catalogue fallback below still gives a playable queue.
+        }
+        if (rows.size() < 8 && !AppText.isBlank(trackRadioGame)) {
+            try {
+                VizzedCatalog.Page page = catalog.search("", trackRadioPlatform,
+                        trackRadioGameId, trackRadioGame, 1, false, false);
+                Set<String> ids = new HashSet<>();
+                for (VizzedCatalog.Track track : rows) ids.add(track.id());
+                for (VizzedCatalog.Track track : page.tracks()) {
+                    if (!track.id().equals(trackRadioSeed) && ids.add(track.id())) rows.add(track);
+                }
+            } catch (IOException ignored) {
+                // Keep the sound-similarity rows.
+            }
+        }
+        rows.removeIf(track -> existing.contains(track.id()) || track.id().equals(trackRadioSeed));
+        if (rows.isEmpty()) {
+            try {
+                rows.addAll(catalog.radio(filters.platforms(), filters.minSeconds(), filters.rejected(),
+                        filters.rejectedGames(), new HashSet<>(), new HashMap<>(), existing, filters.taste()));
+            } catch (IOException ignored) {
+                // The player keeps the current queue.
+            }
+        }
+        return rows;
     }
 
     private void startRadio(JSONArray platforms) {
@@ -791,12 +893,13 @@ public final class RadioService extends MediaSessionService {
         Set<String> recent = new HashSet<>(radioRecentIds);
         recent.addAll(existing);
         boolean beta = !replace && source == FeedSource.BETA;
+        boolean trackRadio = !replace && source == FeedSource.TRACK;
         boolean recommendations = !replace && (beta || source == FeedSource.RECOMMENDATIONS);
         if (recommendations) recent.addAll(recommendationSeen);
         Set<String> recentGames = new HashSet<>(radioRecentGames);
         List<Integer> seeds = betaSeeds;
         Map<String,Double> signals = beta ? betaSignals() : Map.of();
-        String seedTrack = beta ? currentTrackId() : "";
+        String seedTrack = trackRadio ? trackRadioSeed : beta ? currentTrackId() : "";
         if (beta) {
             recentGames.addAll(queuedGames.keySet());
             recentGames.addAll(betaShownGames);
@@ -805,7 +908,9 @@ public final class RadioService extends MediaSessionService {
         radioWorker.execute(() -> {
             try {
                 List<VizzedCatalog.Track> rows;
-                if (beta) {
+                if (trackRadio) {
+                    rows = trackRadioBatch(filters, existing);
+                } else if (beta) {
                     BetaRadio index = BetaRadio.load(this);
                     rows = index.batch(filters, seeds, signals, recent, recentGames, existing, seedTrack);
                     // A platform can be missing from the beta index (for example one
