@@ -1,12 +1,10 @@
 * text=auto
 
-# Large generated assets
-*.bin filter=lfs diff=lfs merge=lfs -text
-*.apk filter=lfs diff=lfs merge=lfs -text
-*.aab filter=lfs diff=lfs merge=lfs -text
-# Images
+# Binary assets
+*.bin binary
+*.apk binary
+*.aab binary
 *.png binary
 *.jpg binary
 *.jpeg binary
 *.webp binary
-*.bin !text !filter !merge !diff

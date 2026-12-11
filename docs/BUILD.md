@@ -4,7 +4,6 @@
 
 - JDK 21 (проект собирается на Java 17 compatibility).
 - Android SDK: platform 36, build-tools 36.0.0.
-- Git LFS: `beta-radio.bin` хранится через LFS. После клонирования выполните `git lfs pull`.
 - `ANDROID_HOME` или `local.properties` с `sdk.dir=...`.
 
 ## Debug / preview
