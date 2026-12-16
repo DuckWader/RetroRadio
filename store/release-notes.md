@@ -28,6 +28,6 @@ First public release.
 
 ## Файл
 
-- `RetroRadio-0.3.0-Android7.apk` — 4 499 637 байт, Android 7.0+, package `app.retroradio`.
-- SHA-256: `2A481791E8FED57E0E7A30FE3DA11AD9904BDD8DA4C2633078D4D1472567C1A3`.
+- `RetroRadio-0.3.0-Android7.apk` — 4 499 669 байт, Android 7.0+, package `app.retroradio`.
+- SHA-256: `49771E96724B376C014BBBD50F0FE34CD1D63999803B604CCB5C105360FF227A`.
 - Индекс рекомендаций (~38 МБ) скачивается приложением с GitHub при первом запуске.

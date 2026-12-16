@@ -314,8 +314,9 @@
   if (beta) homeChoices.push(["playlists","Подборки автора"],["beta","Рекомендации beta"]);
   const timerChoices=sleepOptions.map(minutes => [String(minutes),minutes ? minutes+" мин" : "Выключен"]);
   const allPlatformChoices=beta ? platformEntries : [["","Все платформы"],...platformEntries];
+  const chartChoices=[["","Все платформы"],...platformEntries];
   const selectors={
-    chart:() => ["Платформа",state.chart,allPlatformChoices],
+    chart:() => ["Платформа",state.chart,chartChoices],
     searchPlatform:() => ["Платформа",state.searchPlatform,allPlatformChoices],
     sleep:() => ["Таймер сна",String(state.sleepMinutes),timerChoices],
     effect:() => ["Визуализация в плеере",state.effect,effects.map(({id,name})=>[id,name])],
@@ -325,9 +326,9 @@
   const selectorAttributes = id => `data-select="${id}" aria-haspopup="dialog" aria-expanded="${state.sheet?.kind==="select" && state.sheet.id===id}"`;
   function selector(id) {
     const [name,value,items]=selectors[id]();
-    const label=items.find(([key])=>key===value)[1];
-    return button("open-select",`<span>${escape(label)}</span><span aria-hidden="true">▾</span>`,
-      "rr-select",`aria-label="${escape(t(name)+" · "+t(label))}" ${selectorAttributes(id)}`);
+    const entry=items.find(([key])=>key===value) || items[0];
+    const label=entry ? entry[1] : value;
+    return button("open-select",`<span>${escape(label)}</span><span aria-hidden="true">▾</span>`,"rr-select",`aria-label="${escape(t(name)+" · "+t(label))}" ${selectorAttributes(id)}`);
   }
   function selectorRow(id, details="") {
     return `<div class="rr-control"><span>${escape(selectors[id]()[0])}${details}</span>${selector(id)}</div>`;
