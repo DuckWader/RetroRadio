@@ -6,3 +6,5 @@ First public release.
 • Visualizers and track downloads.
 • Russian and English UI.
 • Beta recommendations based on sound similarity and reactions.
+• "Track radio" — similar tracks from the track menu.
+• Project GitHub link on the About screen.

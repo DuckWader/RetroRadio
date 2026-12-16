@@ -171,7 +171,7 @@ public final class RadioService extends MediaSessionService {
         player.setAudioAttributes(AudioAttributes.DEFAULT, true);
         player.setHandleAudioBecomingNoisy(true);
         player.setWakeMode(C.WAKE_MODE_LOCAL);
-        if ("preview".equals(BuildConfig.FLAVOR)) {
+        if ("preview".equals(BuildConfig.FLAVOR) || "store".equals(BuildConfig.FLAVOR)) {
             betaListening = new BetaListening(this, player);
             betaPreloader = new BetaPreloader(cachedSource, main, this::changed);
             player.addListener(betaListening);

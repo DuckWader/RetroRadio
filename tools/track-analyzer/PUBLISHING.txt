@@ -6,16 +6,19 @@
 
 2. Соберите характеристики и индекс для одной платформы, например Mega Drive:
    RetroRadio-Analyzer.exe --platform gen
-   python build-preview-index.py Results mega-catalog.js
+   python build-preview-index.py Results index
 
-   В папке рядом появятся:
+   В папке index появятся:
    - beta-radio.bin
    - mega-catalog.js
    - mega-catalog.json
 
+   Для всех платформ сразу передайте папку Results и добавьте --discover с
+   папкой, где лежат страницы Popular (см. --help).
+
 3. Опубликуйте индекс в релиз с тегом index:
-   python publish-index.py --repo DuckWader/retroradio-index --tag index --version 1 ^
-       --bin beta-radio.bin --catalog mega-catalog.json
+   python publish-index.py --repo DuckWader/retroradio-index --tag index --version 2 ^
+       --bin index/beta-radio.bin --catalog index/mega-catalog.json
 
 4. Подборки автора:
    - возьмите ID треков из Results/Genesis-over-30s.csv;
@@ -32,8 +35,9 @@
    playlistsUrl=https://github.com/DuckWader/retroradio-index/releases/download/playlists/playlists.json
 
 6. Пересоберите APK. При запуске приложение скачает индекс, проверит размер и
-   SHA-256, затем загрузит список подборок. Без сети останется встроенный индекс
-   и последние сохранённые подборки.
+   SHA-256, затем загрузит список подборок. Без сети останется последний
+   скачанный индекс и сохранённые подборки; при самом первом запуске без сети
+   бета-рекомендации недоступны.
 
 Важно: репозиторий должен быть публичным. Для следующего обновления индекса
 увеличьте --version; тег index можно оставить тем же, файлы перезапишутся.

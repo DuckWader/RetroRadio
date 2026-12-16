@@ -40,7 +40,7 @@ Release-сборка, подпись и подготовка к RuStore опис
 ```
 app/                    Android-приложение
   src/main/             общий код и ресурсы
-  src/preview/          preview-флейвор и встроенный бета-индекс
+  src/preview/          preview-флейвор и бета-UI
 tools/track-analyzer/   анализ треков и сборка индекса рекомендаций
 tools/playlist-editor/  настольный редактор подборок
 store/                  описания, скриншоты и материалы для магазинов
@@ -49,11 +49,11 @@ docs/                   сборка и релизы
 
 ## Индекс и подборки
 
-Готовый индекс рекомендаций (`beta-radio.bin`) и каталог платформ лежат в `app/src/preview/assets`. Подборки скачиваются с GitHub при запуске приложения.
+Индекс рекомендаций (`beta-radio.bin`) и каталог платформ собираются анализатором и публикуются в GitHub Releases отдельного репозитория `DuckWader/retroradio-index` (тег `index`). Приложение скачивает их при запуске и кеширует, поэтому APK остаётся небольшим. Подборки скачиваются оттуда же. URL задаются в `gradle.properties` (`betaIndexUrl`, `playlistsUrl`).
 
 Инструменты:
 
-- `tools/track-analyzer` — анализ аудио, сборка `beta-radio.bin` и публикация индекса;
+- `tools/track-analyzer` — анализ аудио, сборка `beta-radio.bin` и публикация индекса (см. `tools/track-analyzer/PUBLISHING.txt`);
 - `tools/playlist-editor` — редактор подборок и экспорт `playlists.json`.
 
 ## Данные и права

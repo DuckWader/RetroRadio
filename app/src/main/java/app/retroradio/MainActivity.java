@@ -227,7 +227,8 @@ public final class MainActivity extends Activity {
                 loadPlaylists(data);
             } else if (command.equals("search") || command.equals("top") || command.equals("recommendations")
                     || command.equals("random") || command.equals("gamePicks")
-                    || ("preview".equals(BuildConfig.FLAVOR) && command.equals("betaBatch"))) {
+                    || ("preview".equals(BuildConfig.FLAVOR) || "store".equals(BuildConfig.FLAVOR))
+                            && command.equals("betaBatch")) {
                 catalogue(command, data);
             } else if (command.equals("showKeyboard")) {
                 if (view.requestFocus()) {

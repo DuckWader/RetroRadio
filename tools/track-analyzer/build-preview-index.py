@@ -1,4 +1,10 @@
-"""Build the preview index from committed analyzer results and cached Vizzed Popular pages."""
+"""Build the recommendation index from analyzer results and cached Vizzed Popular pages.
+
+The index stores the analyser's 68-number sound profile for every track, quantised
+to int16, plus the track metadata. The Android app computes cosine similarity at
+run time, so the file grows linearly with the number of tracks instead of storing
+neighbour tables for every pair of platforms.
+"""
 import argparse
 import struct
 import json
@@ -11,6 +17,7 @@ import numpy as np
 
 
 FEATURE_COUNT = 68
+FEATURE_SCALE = 3000
 
 
 class PopularSongs(HTMLParser):
@@ -88,10 +95,10 @@ def build(results, platforms, output):
             ranked = sorted(set(game_by_id.values()) - pool, key=lambda g: (-len(groups[g]), games[g]))
             pool.update(ranked[:10-len(pool)])
         popular.update(pool)
-        print(platform, len(features), "tracks,", len(pool), "popular games")
+        print(platform, len(features), "tracks,", len(pool), "popular games", flush=True)
     x = np.stack(vectors)
     # Bands and chroma are already fractions. MFCCs are signed and can have large
-    # outliers, so compress them before global standardisation.
+    # outliers, so compress them before standardisation.
     x[:, :28] = np.sqrt(np.clip(x[:, :28], 0, None))
     x[:, 28:54] = np.tanh(x[:, 28:54] / 2.0)
     x[:, 54:60] = np.log1p(np.maximum(x[:, 54:60], 0))
@@ -118,51 +125,28 @@ def build(results, platforms, output):
     assert len(weights) == FEATURE_COUNT
     x *= np.sqrt(weights)
     assert np.isfinite(x).all()
-    norm = (x*x).sum(1)
-    track_platforms = np.array([game_platforms[row[2]] for row in rows])
-    pools = [np.flatnonzero(track_platforms == platform) for platform in dict.fromkeys(game_platforms)]
-    def closest(distance, per_platform):
-        # Keep acoustic matches even when a different console dominates the global top.
-        matches = []
-        for pool in pools:
-            count = min(per_platform, len(pool))
-            subset = distance[:, pool]
-            indices = np.argpartition(subset, count-1, axis=1)[:, :count]
-            matches.append(pool[indices])
-        candidates = np.concatenate(matches, axis=1)
-        scores = np.take_along_axis(distance, candidates, axis=1)
-        return np.take_along_axis(candidates, scores.argsort(axis=1), axis=1)
-    # Keep the Android lookup tables within the original three-console budget.
-    track_limit = min(128, max(1,384 // len(pools)))
-    game_limit = min(256, max(1,768 // len(pools)))
-    width = sum(min(track_limit,len(pool)) for pool in pools)
-    neighbors = np.empty((len(x), width), dtype="<u2" if len(x)<=65536 else "<u4")
-    game_matches = []
-    def distances(indices):
-        return norm[indices,None] + norm[None,:] - 2 * (x[indices] @ x.T)
-    for start in range(0, len(x), 96):
-        part = slice(start, min(len(x), start+96))
-        dist = distances(part)
-        neighbors[part] = closest(dist, track_limit)
-    for indices in groups:
-        distance = distances(indices)
-        count = min(3,len(indices))
-        score = np.partition(distance,count-1,axis=0)[:count].mean(0)
-        game_matches.append(closest(score[None,:], game_limit)[0].tolist())
-    save_playback_index(output.with_name("beta-radio.bin"), games, game_platforms, rows, game_matches, neighbors)
+    # Cosine similarity needs unit vectors. Euclidean neighbour lists rank almost
+    # identically, because normalisation only removes the row-length term.
+    x /= np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-6)
+    # A game vector is the average sound of its tracks, re-normalised.
+    game_vectors = np.empty((len(games), FEATURE_COUNT), dtype="<f4")
+    for game, indices in enumerate(groups):
+        game_vectors[game] = x[indices].mean(0)
+    game_vectors /= np.maximum(np.linalg.norm(game_vectors, axis=1, keepdims=True), 1e-6)
+    save_playback_index(output.with_name("beta-radio.bin"), games, game_platforms, rows, game_vectors, x)
     data = dict(games=games, gamePlatforms=game_platforms, popular=sorted(popular))
     payload = json.dumps(data, ensure_ascii=True, separators=(",", ":"))
     output.write_text("window.MegaCatalog=" + payload + ";\n", encoding="utf-8")
     output.with_suffix(".json").write_text(payload + "\n", encoding="utf-8")
-    print(len(rows), "tracks,", len(games), "games,",len(popular),"popular games")
+    print(len(rows), "tracks,", len(games), "games,", len(popular), "popular games", flush=True)
 
 
-def save_playback_index(path, games, systems, rows, game_matches, neighbors):
+def save_playback_index(path, games, systems, rows, game_vectors, vectors):
     with path.open("wb") as stream:
         def string(value):
             raw = value.encode("utf-8")
             stream.write(struct.pack(">I", len(raw)) + raw)
-        stream.write(struct.pack(">6I", 1, len(games), len(rows), len(game_matches[0]), neighbors.shape[1], neighbors.itemsize))
+        stream.write(struct.pack(">5I", 2, len(games), len(rows), FEATURE_COUNT, FEATURE_SCALE))
         for game, system in zip(games, systems):
             string(game)
             string(system)
@@ -171,8 +155,10 @@ def save_playback_index(path, games, systems, rows, game_matches, neighbors):
             string(title)
             stream.write(struct.pack(">2I", game, seconds))
             string(url)
-        stream.write(np.asarray(game_matches, dtype=neighbors.dtype).tobytes())
-        stream.write(neighbors.tobytes())
+        quantised = np.rint(np.clip(game_vectors, -1, 1) * FEATURE_SCALE).astype("<i2")
+        stream.write(quantised.tobytes())
+        quantised = np.rint(np.clip(vectors, -1, 1) * FEATURE_SCALE).astype("<i2")
+        stream.write(quantised.tobytes())
 
 
 if __name__ == "__main__":

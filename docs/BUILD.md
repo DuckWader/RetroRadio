@@ -67,12 +67,13 @@ keyPassword=...
 
 ## Индекс и подборки
 
-- Индекс рекомендаций: `app/src/preview/assets/beta-radio.bin`.
-- Каталог игр: `app/src/preview/assets/mega-catalog.js`.
-- Подборки: скачиваются с GitHub, URL задаётся в `gradle.properties` (`playlistsUrl`).
-- Удалённый индекс: `betaIndexUrl` в `gradle.properties`. Пока пусто — используется встроенный индекс. После публикации индекса можно указать URL релиза.
+- Индекс рекомендаций собирается `tools/track-analyzer/build-preview-index.py` и публикуется в GitHub Releases репозитория `DuckWader/retroradio-index` (тег `index`).
+- Каталог игр: `app/src/preview/assets/mega-catalog.js` (лежит в APK, ~240 КБ).
+- Подборки и удалённый индекс скачиваются с GitHub при запуске; URL задаются в `gradle.properties` (`betaIndexUrl`, `playlistsUrl`).
+- `beta-radio.bin` в APK не входит: приложение скачивает его (~38 МБ, формат v2), проверяет размер и SHA-256 и кеширует. Для полностью офлайн-сборки файл можно положить в `app/src/preview/assets`.
+- После публикации нового индекса увеличьте `version` в `publish-index.py`; приложение обновит кеш по `betaIndexUrl`.
 
-Когда анализатор закончит новый проход, замените `beta-radio.bin` и `mega-catalog.js` в `app/src/preview/assets`, затем пересоберите `store`.
+Когда анализатор закончит новый проход, соберите индекс и `mega-catalog.js`, опубликуйте индекс и замените `mega-catalog.js` в `app/src/preview/assets`, затем пересоберите `store`.
 
 ## Проверка перед релизом
 

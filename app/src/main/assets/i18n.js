@@ -77,7 +77,7 @@ const RetroI18n = (() => {
   }
   function translate(value, language) {
     if (language!=="en") return value;
-    if (Object.hasOwn(english,value)) return english[value];
+    if (Object.prototype.hasOwnProperty.call(english,value)) return english[value];
     const transforms = [
       [/^Топ треков: (.*)$/, (_, platform) => "Top tracks · "+(platform==="все платформы" ? "all platforms" : platform)],
       [/^Доступно офлайн · /, "Available offline · "],

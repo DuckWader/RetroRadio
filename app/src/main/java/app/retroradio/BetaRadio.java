@@ -10,11 +10,19 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.ShortBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 
-/** Immutable sound index shared by the browser feed and the background playback service. */
+/**
+ * Immutable sound index shared by the browser feed and the background playback service.
+ *
+ * The index stores one 68-number sound profile per track, quantised to int16 and
+ * L2-normalised, so the app can rank tracks by cosine similarity directly. This keeps
+ * the file proportional to the catalogue size instead of storing neighbour lists for
+ * every pair of platforms.
+ */
 @UnstableApi
 final class BetaRadio {
     private static BetaRadio instance;
@@ -54,16 +62,18 @@ final class BetaRadio {
     private final Game[] games;
     private final Song[] songs;
     private final Map<String,Integer> byId = new HashMap<>();
-    private final ByteBuffer gameMatches, neighbors;
-    private final int gameWidth, trackWidth, stride;
+    private final short[] gameFeatures, songFeatures;
+    private final int dims, scale;
 
     BetaRadio(DataInputStream in) throws IOException {
-        if (in.readInt() != 1) throw new IOException("Unknown beta catalogue format");
+        if (in.readInt() != 2) throw new IOException("Unknown beta catalogue format");
         games = new Game[in.readInt()];
         songs = new Song[in.readInt()];
-        gameWidth = in.readInt();
-        trackWidth = in.readInt();
-        stride = in.readInt();
+        dims = in.readInt();
+        scale = in.readInt();
+        if (dims <= 0 || dims > 512 || scale <= 0 || scale > 16000) {
+            throw new IOException("Invalid beta catalogue format");
+        }
         for (int i=0; i<games.length; i++) {
             String name=string(in), platform=string(in);
             games[i]=new Game(name, platform, platform+"|"+name.trim().toLowerCase(Locale.ROOT));
@@ -72,40 +82,61 @@ final class BetaRadio {
             songs[i]=new Song(string(in),string(in),in.readInt(),in.readInt(),string(in));
             byId.put(songs[i].id,i);
         }
-        gameMatches=buffer(in,games.length*gameWidth*stride);
-        neighbors=buffer(in,songs.length*trackWidth*stride);
+        gameFeatures=shorts(in,games.length*dims);
+        songFeatures=shorts(in,songs.length*dims);
     }
-    private static ByteBuffer buffer(DataInputStream in,int bytes) throws IOException {
-        byte[] raw=new byte[bytes];
-        in.readFully(raw);
-        return ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+    private static short[] shorts(DataInputStream in,int count) throws IOException {
+        short[] result=new short[count];
+        byte[] raw=new byte[Math.min(count*2,1<<16)];
+        ByteBuffer bytes=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        int done=0;
+        while(done<count) {
+            int batch=Math.min(count-done,raw.length/2);
+            in.readFully(raw,0,batch*2);
+            bytes.clear();
+            ShortBuffer values=bytes.asShortBuffer();
+            values.get(result,done,batch);
+            done+=batch;
+        }
+        return result;
     }
     private static String string(DataInputStream in) throws IOException {
         byte[] text=new byte[in.readInt()];
         in.readFully(text);
         return new String(text,StandardCharsets.UTF_8);
     }
-    private int index(ByteBuffer source,int offset) {
-        return stride==2 ? source.getShort(offset*2)&0xffff : source.getInt(offset*4);
+
+    /** Adds a stored profile to the running query with the given weight. */
+    private void add(double[] query,short[] source,int offset,double weight) {
+        if (weight==0) return;
+        double factor=weight/scale;
+        for(int i=0;i<dims;i++) query[i]+=factor*source[offset+i];
     }
 
-    /**
-     * Adds an item-to-item vote. The track that produced the vote is skipped: a liked
-     * track should pull its neighbours, not itself. Already liked tracks are filtered
-     * from the candidate list later, but signals may also come from implicit playback.
-     */
-    private void vote(double[] scores,boolean[] allowed,ByteBuffer table,int row,int width,double weight,int source) {
-        int start=row*width, count=0, rank=0;
-        for(int i=start;i<start+width;i++) {
-            int track=index(table,i);
-            if(track!=source && allowed[songs[track].game]) count++;
+    /** Turns a weighted profile sum into a compact unit-length query. */
+    private int[] query(double[] values) {
+        double norm=0;
+        for(double value:values) norm+=value*value;
+        norm=Math.sqrt(norm);
+        int[] result=new int[dims];
+        if(norm<1e-9) return result;
+        for(int i=0;i<dims;i++) {
+            double value=values[i]/norm;
+            result[i]=(int)Math.round(Math.max(-1,Math.min(1,value))*scale);
         }
-        if(count==0) return;
-        for(int i=start;i<start+width;i++) {
-            int track=index(table,i);
-            if(track==source || !allowed[songs[track].game]) continue;
-            scores[track]+=weight*(1.0-(double)rank++/count);
-        }
+        return result;
+    }
+    private int[] query(int song) {
+        int[] result=new int[dims];
+        int offset=song*dims;
+        for(int i=0;i<dims;i++) result[i]=songFeatures[offset+i];
+        return result;
+    }
+    /** Cosine similarity scaled by {@code scale²}. */
+    private int score(int[] query,int song) {
+        int offset=song*dims, total=0;
+        for(int i=0;i<dims;i++) total+=query[i]*songFeatures[offset+i];
+        return total;
     }
 
     List<VizzedCatalog.Track> batch(RadioService.RadioFilters filters,List<Integer> seeds,
@@ -113,14 +144,12 @@ final class BetaRadio {
             String seedTrack) {
         boolean[] allowed=new boolean[games.length];
         for(int i=0;i<games.length;i++) allowed[i]=filters.platforms().contains(games[i].platform);
-        double[] scores=new double[songs.length];
+        double[] values=new double[dims];
 
         // Game seeds are useful for the first launch, but they must not drown out
         // the tracks the listener actually likes after a while.
         double seedScale=1.0/Math.sqrt(Math.max(1,seeds.size()));
-        for(int seed:seeds) if(seed>=0 && seed<games.length) {
-            vote(scores,allowed,gameMatches,seed,gameWidth,seedScale,-1);
-        }
+        for(int seed:seeds) if(seed>=0 && seed<games.length) add(values,gameFeatures,seed*dims,seedScale);
 
         // Implicit signals are capped by total mass. Otherwise a long session adds
         // hundreds of votes and the next batch becomes a copy of the previous one.
@@ -133,8 +162,7 @@ final class BetaRadio {
         for(var entry:entries) signalMass+=Math.abs(entry.getValue());
         double signalScale=3.0/Math.max(3.0,signalMass);
         for(var entry:entries) {
-            int track=byId.get(entry.getKey());
-            vote(scores,allowed,neighbors,track,trackWidth,entry.getValue()*signalScale,track);
+            add(values,songFeatures,byId.get(entry.getKey())*dims,entry.getValue()*signalScale);
         }
 
         // Explicit likes and dislikes always get a stable budget.
@@ -142,22 +170,22 @@ final class BetaRadio {
         double likeScale=4.0/Math.max(4.0,4.0*likes.size());
         for(String id:likes) {
             Integer track=byId.get(id);
-            if(track!=null) vote(scores,allowed,neighbors,track,trackWidth,4.0*likeScale,track);
+            if(track!=null) add(values,songFeatures,track*dims,4.0*likeScale);
         }
         var rejects=new ArrayList<>(filters.rejected());
         double rejectScale=6.0/Math.max(6.0,4.0*rejects.size());
         for(String id:rejects) {
             Integer track=byId.get(id);
-            if(track!=null) vote(scores,allowed,neighbors,track,trackWidth,-4.0*rejectScale,track);
+            if(track!=null) add(values,songFeatures,track*dims,-4.0*rejectScale);
         }
 
         // The current track is a temporary seed: "play more like this" should work
         // even before the listener presses like.
         Integer current=byId.get(seedTrack);
-        if(current!=null) {
-            vote(scores,allowed,neighbors,current,trackWidth,1.2,current);
-        }
+        if(current!=null) add(values,songFeatures,current*dims,1.2);
 
+        int[] query=query(values);
+        double unit=(double)scale*scale;
         var candidates=new ArrayList<Candidate>();
         var rng=ThreadLocalRandom.current();
         for(int i=0;i<songs.length;i++) {
@@ -167,11 +195,10 @@ final class BetaRadio {
                     || filters.rejectedGames().contains(g.key) || filters.rejected().contains(s.id)
                     || filters.taste().likedIds().contains(s.id)) continue;
             int freshness=recent.contains(s.id) ? 2 : recentGames.contains(g.key) ? 1 : 0;
-            double repeatPenalty=freshness==2 ? .75 : freshness==1 ? .15 : 0;
-            double affinity=Math.copySign(Math.log1p(Math.abs(scores[i])),scores[i]);
-            // A small jitter only breaks ties. The old 0..1.4 noise was larger than
-            // most affinity values and made the whole batch effectively random.
-            double priority=affinity-repeatPenalty+rng.nextGaussian()*.08;
+            double repeatPenalty=freshness==2 ? .28 : freshness==1 ? .06 : 0;
+            double affinity=score(query,i)/unit;
+            // A small jitter only breaks ties.
+            double priority=affinity-repeatPenalty+rng.nextGaussian()*.02;
             candidates.add(new Candidate(i,freshness,priority));
         }
         candidates.sort(Comparator.comparingDouble(Candidate::priority).reversed());
@@ -198,15 +225,15 @@ final class BetaRadio {
         if(seed==null || limit<=0) return List.of();
         boolean[] allowed=new boolean[games.length];
         for(int i=0;i<games.length;i++) allowed[i]=filters.platforms().contains(games[i].platform);
-        double[] scores=new double[songs.length];
-        vote(scores,allowed,neighbors,seed,trackWidth,1.0,seed);
+        int[] query=query(seed);
+        double unit=(double)scale*scale;
         var candidates=new ArrayList<Candidate>();
         for(int i=0;i<songs.length;i++) {
             Song s=songs[i];
             if(i==seed || !allowed[s.game] || s.seconds<filters.minSeconds()
                     || filters.rejectedGames().contains(games[s.game].key)
                     || filters.rejected().contains(s.id)) continue;
-            double score=scores[i];
+            double score=score(query,i)/unit;
             if(score<=0) continue;
             candidates.add(new Candidate(i,0,score));
         }
