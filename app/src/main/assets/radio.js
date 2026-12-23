@@ -42,27 +42,19 @@
     gameQueue:false, moreGames:false, loadingGame:"", playlists:[], playlistsLoaded:false, playlistsLoading:false, playlistsError:"", playlist:"",
     likedGames:new Map(), dislikedGames:new Map(),
     effect:"bars", covers:true, fullEffect:"", language:RetroI18n.defaultLanguage(), version:"",
-    downloadFolder:"Music/RetroRadio", customFolder:false, folderAccess:false, sheet:null
+    downloadFolder:"Music/RetroRadio", customFolder:false, folderAccess:false, sheet:null,
+    indexReady:false, indexDownloading:false, indexProgress:0, indexError:""
   };
   const feed = () => ({rows:[],page:0,pages:1,loading:false,error:"",token:0});
   const topFeeds = new Map();
   const topLifetime=24*60*60*1000;
   let searchFeed = feed();
-  const homeFeeds = new Map([["radio",feed()],["recommendations",feed()],["games",feed()]]);
-  let betaKey="";
-  const betaRecent=new Map();
-  function rememberBeta(rows) {
-    for (const track of rows) {
-      betaRecent.delete(track.id);
-      betaRecent.set(track.id,gameKey(track));
-    }
-    while (betaRecent.size>240) betaRecent.delete(betaRecent.keys().next().value);
-  }
-  let pendingBetaStart=false;
-  let playBetaWhenReady=false;
-  if (beta) {
-    state.home="beta";
-    homeFeeds.set("beta",feed());
+  const homeFeeds = new Map([["radio",feed()],["games",feed()]]);
+  if (beta) state.home="playlists";
+  let pendingRadioDownload=false;
+  function indexSkipped() {
+    try { return localStorage.getItem("radioIndexSkipped")==="1"; }
+    catch { return false; }
   }
   const feedSession=Date.now().toString(36);
   let playerReady = false;
@@ -121,6 +113,22 @@
   const pacman = '<img class="rr-pacman" src="pacman-loader.webp" alt="">';
   const loading = (label,style="") => `<span class="rr-loading ${style}" role="status" aria-label="${escape(label)}">${pacman}</span>`;
   const playIcon = (style="") => icon("toggle-play",state.wantsPlay ? "pause" : "play",state.wantsPlay ? "Пауза" : "Воспроизвести",style);
+  function indexStatusText() {
+    if (state.indexDownloading) return `Загрузка… ${state.indexProgress}%`;
+    return state.indexReady ? "Загружена" : "Не загружена · ~50 МБ";
+  }
+  function indexProgressBlock() {
+    return `<div class="rr-index-progress" role="status" aria-live="polite">
+      <div class="rr-index-progress-head"><span>Загрузка базы рекомендаций…</span><span data-index-percent>${state.indexProgress}%</span></div>
+      <div class="rr-index-bar" role="progressbar" aria-label="Загрузка базы рекомендаций" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${state.indexProgress}"><span data-index-bar style="width:${state.indexProgress}%"></span></div>
+    </div>`;
+  }
+  function updateIndexDom() {
+    root.querySelectorAll("[data-index-bar]").forEach(el => { el.style.width=state.indexProgress+"%"; });
+    root.querySelectorAll("[data-index-percent]").forEach(el => { el.textContent=state.indexProgress+"%"; });
+    root.querySelectorAll(".rr-index-bar").forEach(el => el.setAttribute("aria-valuenow",String(state.indexProgress)));
+    root.querySelectorAll("[data-index-status]").forEach(el => { el.textContent=t(indexStatusText()); });
+  }
   function rowFeedback(id) {
     const liked = state.liked.has(id);
     const disliked = state.disliked.has(id);
@@ -187,29 +195,6 @@
   }
   function loadHome(force=false, more=false) {
     if (beta && !beta.complete) return;
-    if (state.home==="beta") {
-      if (!playerReady) return;
-      if (state.betaRadio && !playBetaWhenReady) {
-        if (force) send("refreshBeta");
-        return;
-      }
-      const systems=selectedPlatforms();
-      const key=JSON.stringify([systems,[...beta.selected],[...state.liked],[...state.disliked],state.betaRevision,
-        [...state.dislikedGames.keys()],state.short,state.shortSeconds]);
-      const model=homeFeeds.get("beta"), changed=key!==betaKey;
-      if (!changed && ((!force && !more) || model.loading)) return;
-      if (changed && model.loading) { requests.delete(model.token); model.loading=false; }
-      if (changed) {
-        const previous=model.rows;
-        model.rows=[];
-        model.id="";
-        model.page=0;
-        discardQueueOnly(previous.map(track=>track.id));
-      }
-      betaKey=key;
-      loadFeed(model,"betaBatch",{platforms:systems,seeds:[...beta.selected],shown:[...betaRecent]},more && !changed ? model.page+1 : 1);
-      return;
-    }
     if (state.home==="top") { loadTop(radioChart()); return; }
     if (state.home==="playlists") {
       loadPlaylists(force);
@@ -235,22 +220,6 @@
     } else if (!model.page && !model.error) {
       loadFeed(model,kind,{platforms:keys},1);
     }
-  }
-  function loadRecommendations(more=false) {
-    if (!playerReady) return;
-    const model=homeFeeds.get("recommendations");
-    if (model.loading && (more || model.requestPage===1)) return;
-    if (more) {
-      if (!model.error && model.page && model.page>=model.pages) return;
-      if (model.page && !(model.error && model.requestPage===1)) {
-        const shown=model.rows.slice(-240).map(track=>[track.id,gameKey(track)]);
-        loadFeed(model,"recommendations",{platforms:selectedPlatforms(),shown},model.page+1);
-        return;
-      }
-    }
-    requests.delete(model.token);
-    model.loading=false;
-    loadFeed(model,"recommendations",{platforms:selectedPlatforms()},1);
   }
   let playlistsToken=0;
   let playlistsTimer=0;
@@ -311,9 +280,9 @@
     return `<canvas class="rr-canvas${style}" width="${mode?.bandwidth ? 75 : 76}" height="16" aria-hidden="true" data-effect="${effect}"></canvas>`;
   }
   const homeChoices=[["top","Топ треков"],["radio","Случайные треки"],["liked","Любимые треки"],["games","Игры"]];
-  if (beta) homeChoices.push(["playlists","Подборки автора"],["beta","Рекомендации beta"]);
+  if (beta) homeChoices.push(["playlists","Подборки автора"]);
   const timerChoices=sleepOptions.map(minutes => [String(minutes),minutes ? minutes+" мин" : "Выключен"]);
-  const allPlatformChoices=beta ? platformEntries : [["","Все платформы"],...platformEntries];
+  const allPlatformChoices=[["","Все платформы"],...platformEntries];
   const chartChoices=[["","Все платформы"],...platformEntries];
   const selectors={
     chart:() => ["Платформа",state.chart,chartChoices],
@@ -412,9 +381,9 @@
         if (beta.step==="platforms") {
           const rows=platformEntries.map(([id,name])=>{
             const ready=beta.available.includes(id);
-            return `<label class="rr-control"><span>${escape(name)}${ready?"":" · нет в бета-каталоге"}</span><input type="checkbox" data-beta-platform="${id}" ${beta.preferred.has(id)?"checked":""}${ready?"":" disabled"}></label>`;
+            return `<label class="rr-control"><span>${escape(name)}${ready?"":" · нет в каталоге рекомендаций"}</span><input type="checkbox" data-beta-platform="${id}" ${beta.preferred.has(id)?"checked":""}${ready?"":" disabled"}></label>`;
           }).join("");
-          return `<div class="rr-stack"><h2>Любимые платформы</h2><p>Можно отметить несколько. Без отметок покажем игры со всех доступных платформ.</p><p class="rr-muted">Отметить можно платформы с готовым бета-каталогом. Остальные доступны во вкладке «Платформы».</p>${rows}${button("beta-games","Перейти к играм","rr-primary")}</div>`;
+          return `<div class="rr-stack"><h2>Любимые платформы</h2><p>Можно отметить несколько. Без отметок покажем игры со всех доступных платформ.</p><p class="rr-muted">Отметить можно платформы с готовым каталогом рекомендаций. Остальные доступны во вкладке «Платформы».</p>${rows}${button("beta-games","Перейти к играм","rr-primary")}</div>`;
         }
         const selected=[...beta.selected];
         const gameLabel=g=>`<span class="rr-beta-title" data-original>${scrollingText(beta.games[g])}</span><small>${escape(platforms[beta.gamePlatforms[g]])}</small>`;
@@ -434,18 +403,20 @@
       const model=homeFeeds.get(state.home);
       const status=isChart ? feedStatus(topFeeds.get(chart),"top",chart)
         : model ? (playerReady ? feedStatus(model,"home") : loading("Подбираем треки…")) : "";
-      const title=isChart ? chartTitle(chart) : homeChoices.find(([key]) => key===state.home)[1];
+      const title=isChart ? chartTitle(chart) : (homeChoices.find(([key]) => key===state.home) || homeChoices[0])[1];
       const busy=state.startingStation;
+      const activeRadio=radioActive();
       const shortcut=isChart ? button("open-top","Все топы →","rr-chip",`data-platform="${chart}"`)
         : isPlaylists ? button("refresh-playlists","Обновить","rr-chip",state.playlistsLoading ? "disabled" : "")
-        : model ? (model.page || state.home==="recommendations" ? button("refresh-home","Обновить","rr-chip",model.loading ? "disabled" : "") : "")
+        : model ? (model.page ? button("refresh-home","Обновить","rr-chip",model.loading ? "disabled" : "") : "")
         : button("open-likes","Медиатека →","rr-chip");
       return `<div class="rr-stack">${visualizer()}
         <p class="rr-muted">Саундтреки с Vizzed</p>
         <div class="rr-platform-mode">${chip("all-platforms","Все платформы",!selected)}
           ${chip("platform-picker",`Выбранные платформы${count ? `<span class="rr-platform-count" aria-hidden="true">${count}</span><span class="rr-sr"> · выбрано ${count}</span>` : ""}`,selected)}</div>
-        ${button("start-radio",busy ? pacman : withIcon(state.station && state.wantsPlay ? "pause" : "play","Слушать радио"),
-          "rr-full"+(busy ? " rr-busy" : ""),`aria-label="Слушать радио" aria-pressed="${state.station && state.wantsPlay}" ${busy ? 'disabled aria-busy="true"' : ""}`)}
+        ${button("start-radio",busy ? pacman : withIcon(activeRadio && state.wantsPlay ? "pause" : "play","Слушать радио"),
+          "rr-full"+(busy ? " rr-busy" : ""),`aria-label="Слушать радио" aria-pressed="${activeRadio && state.wantsPlay}" ${busy ? 'disabled aria-busy="true"' : ""}`)}
+        ${beta && state.indexDownloading ? indexProgressBlock() : ""}
         <div class="rr-between"><h3>${button("open-select",`<span>${escape(title)}</span><span aria-hidden="true">▾</span>`,
           "rr-home-choice",selectorAttributes("home"))}</h3>${shortcut}</div>
         ${isPlaylists ? playlistPanel() : rows.length ? (state.home==="games" ? games(rows,true) : list(rows,isChart))+(model ? status : "")
@@ -497,6 +468,9 @@
         ${state.short ? `<label class="rr-control"><span>Минимальная длина, сек.</span><input type="number" inputmode="numeric" id="rr-short-seconds" min="1" max="3600" value="${state.shortSeconds}"></label>` : ""}
         ${selectorRow("sleep",state.deadline ? `<small data-timer>${formatTimer()}</small>` : "")}
         ${state.sleepMinutes ? `<label class="rr-control"><span>Сбрасывать таймер при движении</span><input type="checkbox" id="rr-sleep-motion" ${state.sleepResetOnMotion ? "checked" : ""}></label>` : ""}
+        ${beta ? `<h3>Рекомендации</h3>
+        <div class="rr-control"><span>Загрузить базу рекомендаций<br><small data-index-status>${escape(indexStatusText())}</small></span>${button("download-index","Загрузить","rr-chip",state.indexDownloading ? "disabled" : "")}</div>
+        ${state.indexDownloading ? indexProgressBlock() : ""}` : ""}
         <h3>Интерфейс</h3>
         ${selectorRow("home")}
         ${beta ? button("beta-edit","Изменить любимые игры","rr-control") : ""}
@@ -553,7 +527,7 @@
       const intro=state.factEntry;
       const talking=intro?.active && intro.slot===state.index && intro.trackId===track.id;
       const more=state.radio && state.loadingRadio ? loading("Подбираем треки…")
-        : state.radio && !state.recommendationQueue && (!state.gameQueue || state.moreGames) && state.upcoming.length<48
+        : state.radio && !state.recommendationQueue && !state.betaRadio && (!state.gameQueue || state.moreGames) && state.upcoming.length<48
           ? button("more-radio","Показать ещё","rr-full") : "";
       return `<section class="rr-inline-queue" aria-label="Очередь">
         ${history}<h3>Сейчас играет</h3>${talking ? factRow(intro) : currentRow}<h3>Далее</h3>${talking ? currentRow : ""}
@@ -705,6 +679,13 @@
       content='<input type="search" class="rr-full" id="rr-pick-search" aria-label="Найти платформу" placeholder="Найти платформу">'
         +`<div class="rr-pick-list">${platformChoices("")}</div>`
         +button("apply-platforms",platformApplyLabel(),"rr-primary");
+    } else if (kind==="radio-prompt") {
+      title="База рекомендаций";
+      content=`<p>Для лучшей подборки музыки загрузите базу рекомендаций ~50 МБ. В дальнейшем это можно сделать в настройках.</p>
+        <div class="rr-confirm">
+          ${button("radio-prompt-skip","Пропустить")}
+          ${button("radio-prompt-download","Загрузить","rr-primary")}
+        </div>`;
     } else if (kind==="info") {
       title="О приложении";
       content=`<p><strong>RetroRadio ${escape(state.version)}</strong> · 2026</p>
@@ -912,12 +893,9 @@
     const index=rows.findIndex(track => track.id===id);
     if (index===-1) return;
     const first=homeFeed ? index : 0;
-    const betaQueue=homeFeed==="beta";
-    const recommendations=homeFeed==="recommendations" || betaQueue;
-    const tracks=betaQueue ? [rows[index]] : homeFeed ? rows.slice(first,index+(recommendations ? 12 : 25)) : rows;
+    const tracks=homeFeed ? rows.slice(first,index+25) : rows;
     send(homeFeed ? "playRadioList" : "play",{tracks,index:index-first,platforms:homeFeed ? selectedPlatforms() : [],
-      personalized:recommendations,beta:betaQueue,seeds:betaQueue ? [...beta.selected] : [],feedId:recommendations ? homeFeeds.get(homeFeed).id : "",
-      shown:recommendations ? rows.slice(Math.max(0,first-240),first).map(track=>track.id) : []});
+      personalized:false,beta:false});
   }
 
   function startTrackRadio(track) {
@@ -936,6 +914,37 @@
 
   function startStation(keys) {
     send("radio",{platforms:keys});
+  }
+
+  const radioActive = () => state.betaRadio || (state.station && !(beta && state.indexReady));
+
+  function startRecommendationRadio() {
+    send("recommendationRadio",{platforms:selectedPlatforms(),seeds:beta ? [...beta.selected] : []});
+  }
+
+  function downloadIndex() {
+    if (state.indexDownloading) return;
+    send("downloadIndex");
+  }
+
+  function startRadioFlow() {
+    if (beta && state.indexReady) {
+      pendingRadioDownload=false;
+      startRecommendationRadio();
+      return;
+    }
+    if (beta && !indexSkipped()) {
+      state.sheet={kind:"radio-prompt"};
+      return;
+    }
+    startStation(selectedPlatforms());
+  }
+
+  function pendingRadioReady() {
+    if (!pendingRadioDownload || state.indexDownloading) return;
+    pendingRadioDownload=false;
+    if (state.indexReady) startRecommendationRadio();
+    else notify("Не удалось загрузить базу рекомендаций");
   }
 
   function withTrack(control, command) {
@@ -966,25 +975,9 @@
       send("language",{language:value});
     } else {
       state[id]=value;
-      if (id==="home" && value==="recommendations") loadRecommendations();
       if (id==="home" && value==="playlists") loadPlaylists();
     }
     saveUi();
-  }
-
-  function startBetaListening() {
-    if (!pendingBetaStart || !playerReady) return;
-    pendingBetaStart=false;
-    if (beta.selected.size) {
-      playBetaWhenReady=true;
-      loadHome(true);
-      return;
-    }
-    if (!state.station || !state.wantsPlay) {
-      startStation(selectedPlatforms());
-    } else {
-      send("radioFilter",{platforms:selectedPlatforms()});
-    }
   }
 
   const actions = {
@@ -994,10 +987,8 @@
     "beta-edit"() { beta.edit(); state.page="radio"; state.game=null; },
     "beta-finish"() {
       beta.finish();
-      state.home="beta";
       saveUi();
-      pendingBetaStart=true;
-      startBetaListening();
+      startRadioFlow();
     },
     nav(control) {
       state.page=control.dataset.page;
@@ -1023,13 +1014,32 @@
     "toggle-play"() { send("toggle"); },
     next() { send("next"); },
     prev() { send("prev"); },
-    "start-radio"() { startStation(selectedPlatforms()); },
+    "start-radio"() {
+      if (radioActive()) { send("toggle"); return; }
+      startRadioFlow();
+    },
+    "radio-prompt-skip"() {
+      try { localStorage.setItem("radioIndexSkipped","1"); } catch {}
+      state.sheet=null;
+      startStation(selectedPlatforms());
+    },
+    "radio-prompt-download"() {
+      state.sheet=null;
+      pendingRadioDownload=true;
+      downloadIndex();
+    },
+    "download-index"() {
+      pendingRadioDownload=false;
+      downloadIndex();
+    },
     "single-radio"() {
       state.platforms=new Set([state.browse]);
       state.platformMode="selected";
       saveStation();
-      if (state.station && state.wantsPlay) send("radioFilter",{platforms:selectedPlatforms()});
-      else startStation(selectedPlatforms());
+      if (radioActive()) {
+        send("radioFilter",{platforms:selectedPlatforms()});
+        if (!state.wantsPlay) send("toggle");
+      } else startRadioFlow();
     },
     "all-platforms"() {
       state.platformMode="all";
@@ -1286,15 +1296,14 @@
 
   root.addEventListener("scroll",event => {
     const scroller=event.target;
-    const recommendations=scroller===main && state.home==="recommendations";
-    if (scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop>(recommendations ? 2 : 180) || state.sheet) return;
+    if (scroller.scrollHeight-scroller.clientHeight-scroller.scrollTop>180 || state.sheet) return;
     const model=homeFeeds.get(state.home);
     if (scroller===main && state.page==="radio" && model && !state.game) {
       if (!model.loading && !model.error && model.page<model.pages) {
         loadHome(false,true);
         render();
       }
-    } else if (state.page==="player" && state.radio && !state.recommendationQueue && !state.loadingRadio && (!state.gameQueue || state.moreGames)
+    } else if (state.page==="player" && state.radio && !state.recommendationQueue && !state.betaRadio && !state.loadingRadio && (!state.gameQueue || state.moreGames)
         && scroller.classList.contains("rr-player-body") && state.upcoming.length<48) {
       send("moreRadio");
     }
@@ -1419,26 +1428,18 @@
     model.loading=false;
     model.error=data.error || "";
     const isTop=model.chart!==undefined;
-    const isRecommendations=model===homeFeeds.get("recommendations");
-    const isBeta=beta && model===homeFeeds.get("beta");
-    const replace=(isTop || isRecommendations || isBeta) && model.requestPage===1;
+    const replace=isTop && model.requestPage===1;
     if (isTop && replace) model.checkedAt=Date.now();
     if (data.result) {
       addTracks(data.result.tracks);
       const previous=replace ? model.rows : [];
       if (replace) model.rows=[];
       appendFeedRows(model,data.result.tracks);
-      if ((isRecommendations || isBeta) && replace) model.id=`${feedSession}-${data.token}`;
-      if (isBeta) rememberBeta(data.result.tracks);
       model.page=data.page;
       model.pages=Math.max(data.page,data.result.pages);
       if (previous.length) discardQueueOnly(previous.map(track=>track.id));
     }
     if (isTop && model.page) saveTop(model);
-    if (isBeta && playBetaWhenReady) {
-      playBetaWhenReady=false;
-      if (data.result && model.rows.length) start(model.rows,model.rows[0].id,"beta");
-    }
     if (model===searchFeed) updateSearchResults();
     else if (["radio","platforms","tops"].includes(state.page)) render();
   }
@@ -1476,9 +1477,11 @@
     state.station=data.station;
     state.startingStation=data.startingStation;
     state.recommendationQueue=Boolean(data.recommendationFeedId);
-    if (state.betaRadio && !data.betaRadio) betaKey="";
     state.betaRadio=Boolean(data.betaRadio);
     state.betaRevision=data.betaRevision || 0;
+    state.indexReady=Boolean(data.indexReady);
+    state.indexDownloading=Boolean(data.indexDownloading);
+    state.indexProgress=Math.max(0,Math.min(100,Number(data.indexProgress)||0));
     state.language=data.language || state.language;
     state.version=data.version || state.version;
     state.downloadFolder=data.downloadFolder || state.downloadFolder;
@@ -1497,34 +1500,33 @@
     for (const track of [...state.likedGames.values(),...state.dislikedGames.values()]) {
       if (!byId.has(track.id)) byId.set(track.id,track);
     }
-    if (beta && state.betaRadio && !playBetaWhenReady) {
-      const model=homeFeeds.get("beta");
-      if (model.lastBatch!==data.recommendationBatch || model.id!==data.recommendationFeedId) {
-        model.lastBatch=data.recommendationBatch;
-        model.id=data.recommendationFeedId;
-      }
-    }
-    const recommendations=homeFeeds.get("recommendations");
-    if (recommendations.id && recommendations.id===data.recommendationFeedId
-        && recommendations.lastBatch!==data.recommendationBatch) {
-      recommendations.lastBatch=data.recommendationBatch;
-      const additions=data.recommendationAdditions || [];
-      if (additions.length) {
-        appendFeedRows(recommendations,additions);
-        addTracks(additions);
-        recommendations.pages=Math.max(recommendations.pages,recommendations.page+1);
-      }
-    }
     discardQueueOnly(oldQueue);
     state.pendingDownloads=new Set(data.pendingDownloads);
-    if (pendingBetaStart) startBetaListening();
     if (firstState && state.home==="playlists") loadPlaylists();
-    else if (firstState && (!beta || state.home==="recommendations")) loadRecommendations();
     if (current()?.id!==oldId) { state.position=0; state.duration=0; }
     updateFullControls();
     if (state.fullEffect && wasPlaying!==state.playing &&
         (!state.wantsPlay || fullPanel.querySelector(".rr-full-hud.is-visible"))) showFullHud();
+    if (pendingRadioDownload && state.indexReady && !state.indexDownloading) {
+      pendingRadioDownload=false;
+      startRecommendationRadio();
+    }
     render();
+  }
+
+  function applyIndex(data) {
+    const wasDownloading=state.indexDownloading;
+    state.indexReady=Boolean(data.ready);
+    state.indexDownloading=Boolean(data.downloading);
+    state.indexProgress=Math.max(0,Math.min(100,Number(data.progress)||0));
+    state.indexError=data.error || "";
+    updateIndexDom();
+    if (wasDownloading!==state.indexDownloading) render();
+    if (!state.indexDownloading) {
+      if (pendingRadioDownload) pendingRadioReady();
+      else if (wasDownloading) notify(state.indexError || !state.indexReady
+        ? "Не удалось загрузить базу рекомендаций" : "База рекомендаций загружена");
+    }
   }
 
   function applyProgress(data) {
@@ -1565,6 +1567,7 @@
   window.retroEvent=(name,data) => {
     if (name==="catalog") applyCatalog(data);
     if (name==="state") applyState(data);
+    if (name==="index") applyIndex(data);
     if (name==="progress") applyProgress(data);
     if (name==="playlists") applyPlaylists(data);
     if (name==="playlistsUpdated") {

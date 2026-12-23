@@ -440,3 +440,10 @@ html,body { height:100%; margin:0; overflow:hidden; background:#191626 }
     animation:none;
   }
 }
+#retro-radio-preview .rr-index-progress { display:grid; gap:6px; padding:10px 12px; border-radius:10px; background:var(--rr-panel) }
+#retro-radio-preview .rr-index-progress-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:var(--rr-muted) }
+#retro-radio-preview .rr-index-progress-head span:last-child { color:var(--rr-mint); font-variant-numeric:tabular-nums; font-weight:700 }
+#retro-radio-preview .rr-index-bar { height:8px; border-radius:4px; background:var(--rr-deep); border:1px solid var(--rr-line); overflow:hidden }
+#retro-radio-preview .rr-index-bar span { display:block; height:100%; width:0; background:var(--rr-mint); transition:width .2s linear }
+#retro-radio-preview .rr-index-progress[role="status"] { margin-top:0 }
+#retro-radio-preview .rr-sheet .rr-index-progress { margin-top:2px }

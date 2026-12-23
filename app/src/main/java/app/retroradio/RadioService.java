@@ -104,6 +104,8 @@ public final class RadioService extends MediaSessionService {
     private boolean radio;
     private enum FeedSource { STATION, RANDOM, RECOMMENDATIONS, BETA, GAMES, TRACK }
     private List<Integer> betaSeeds = List.of();
+    private List<Integer> recommendationSeeds = List.of();
+    private boolean startingRecommendation;
     private String trackRadioSeed = "";
     private String trackRadioPlatform = "";
     private String trackRadioGame = "";
@@ -484,6 +486,7 @@ public final class RadioService extends MediaSessionService {
                 }
             }
             case "radio" -> startRadio(payload.optJSONArray("platforms"));
+            case "recommendationRadio" -> startRecommendationRadio(payload);
             case "radioFilter" -> setRadioFilter(payload.optJSONArray("platforms"));
             case "toggle" -> {
                 if (player.getMediaItemCount() == 0) return;
@@ -618,6 +621,8 @@ public final class RadioService extends MediaSessionService {
         visitedItems.clear();
         radioSkipTrack = null;
         startingStation = false;
+        startingRecommendation = false;
+        recommendationSeeds = List.of();
         loadingRadio = false;
         loadingBetaPreview = false;
         betaLookahead = null;
@@ -823,8 +828,103 @@ public final class RadioService extends MediaSessionService {
         if (startingStation) {
             generation++;
             loadingRadio = false;
-            requestRadio(true);
+            if (startingRecommendation) {
+                startingStation = false;
+                startingRecommendation = false;
+                startRecommendationRadio(selection, recommendationSeeds);
+            } else {
+                requestRadio(true);
+            }
         } else if (radio && source != FeedSource.GAMES) refreshRadio();
+    }
+
+    /** Starts the adaptive recommendation radio, replacing the previous queue. */
+    private void startRecommendationRadio(JSONObject payload) throws JSONException {
+        if (betaListening == null) {
+            startRadio(payload.optJSONArray("platforms"));
+            return;
+        }
+        List<String> systems = new ArrayList<>(platformList(payload.optJSONArray("platforms")));
+        if (systems.isEmpty()) systems.addAll(VizzedCatalog.SYSTEMS);
+        startRecommendationRadio(systems, readSeeds(payload.optJSONArray("seeds")));
+    }
+
+    private void startRecommendationRadio(List<String> systems, List<Integer> seeds) {
+        List<String> requested = List.copyOf(systems);
+        List<Integer> requestedSeeds = List.copyOf(seeds);
+        stations = requested;
+        recommendationSeeds = requestedSeeds;
+        startingStation = true;
+        startingRecommendation = true;
+        loadingRadio = true;
+        generation++;
+        int version = generation;
+        RadioFilters filters = radioFilters(requested, true);
+        Map<String,Double> signals = betaSignals();
+        Set<String> recent = new HashSet<>(radioRecentIds);
+        Set<String> recentGames = new HashSet<>(radioRecentGames);
+        changed();
+        radioWorker.execute(() -> {
+            if (destroyed) return;
+            List<VizzedCatalog.Track> rows = new ArrayList<>();
+            boolean indexLoaded = false;
+            try {
+                BetaRadio index = BetaRadio.load(this);
+                indexLoaded = true;
+                rows.addAll(index.batch(filters, requestedSeeds, signals, recent, recentGames, Set.of(), ""));
+                var missing = new LinkedHashSet<>(filters.platforms());
+                missing.removeAll(index.platforms());
+                if (rows.isEmpty() || !missing.isEmpty()) {
+                    addLiveTracks(rows, missing.isEmpty() ? filters.platforms() : List.copyOf(missing),
+                            filters, recent, recentGames);
+                }
+            } catch (IOException | RuntimeException error) {
+                Log.w("RetroRadio", "Recommendation index is unavailable", error);
+            }
+            if (rows.isEmpty()) addLiveTracks(rows, requested, filters, recent, recentGames);
+            List<VizzedCatalog.Track> batch = rows;
+            boolean recommended = indexLoaded && !batch.isEmpty();
+            main.post(() -> applyRecommendationRadio(version, batch, recommended));
+        });
+    }
+
+    private void addLiveTracks(List<VizzedCatalog.Track> rows, List<String> targets, RadioFilters filters,
+                               Set<String> recent, Set<String> recentGames) {
+        try {
+            var extra = catalog.radio(targets, filters.minSeconds(), filters.rejected(), filters.rejectedGames(),
+                    recent, Map.of(), recentGames, filters.taste());
+            var seen = new HashSet<String>();
+            for (var row : rows) seen.add(row.id());
+            for (var row : extra) if (seen.add(row.id())) rows.add(row);
+        } catch (IOException | RuntimeException ignored) {
+            // Keep whatever the index produced.
+        }
+    }
+
+    private void applyRecommendationRadio(int version, List<VizzedCatalog.Track> rows, boolean recommended) {
+        if (version != generation || destroyed) return;
+        loadingRadio = false;
+        startingStation = false;
+        startingRecommendation = false;
+        if (rows.isEmpty()) {
+            message("Для выбранных платформ треки не найдены");
+            changed();
+            return;
+        }
+        VizzedCatalog.Track first = rows.get(0);
+        List<Integer> seeds = recommendationSeeds;
+        try {
+            resetQueue(true);
+            if (recommended) source = FeedSource.BETA;
+            betaSeeds = recommended ? seeds : List.of();
+            shuffle = false;
+            player.setShuffleModeEnabled(false);
+            if (recommended && betaListening != null) betaListening.selected(first.id());
+            play(List.of(first), 0);
+        } catch (JSONException error) {
+            message("Не удалось добавить треки");
+        }
+        changed();
     }
 
     private void refreshRadio() {

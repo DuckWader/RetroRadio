@@ -67,7 +67,18 @@ const RetroI18n = (() => {
     "Не удалось выполнить действие":"Could not complete action","Не удалось прочитать состояние плеера":"Could not read player state",
     "Vizzed не ответил вовремя.":"Vizzed took too long to respond.",
     "Нет соединения с аудиосервером Vizzed.":"Cannot reach the Vizzed audio server.",
-    "Vizzed не отдал аудиофайл.":"Vizzed did not return the audio file."
+    "Vizzed не отдал аудиофайл.":"Vizzed did not return the audio file.",
+    "Подборки автора":"Author playlists",
+    "База рекомендаций":"Recommendation index",
+    "Для лучшей подборки музыки загрузите базу рекомендаций ~50 МБ. В дальнейшем это можно сделать в настройках.":"For better music picks, download the recommendation index (~50 MB). You can also do this later in Settings.",
+    "Пропустить":"Skip","Загрузить":"Download","Загрузить базу рекомендаций":"Download recommendation index",
+    "Загрузка базы рекомендаций…":"Downloading recommendation index…",
+    "Загрузка базы рекомендаций":"Downloading recommendation index",
+    "Не загружена · ~50 МБ":"Not loaded · ~50 MB","Загружена":"Downloaded",
+    "База рекомендаций загружена":"Recommendation index downloaded",
+    "Не удалось загрузить базу рекомендаций":"Could not download the recommendation index",
+    "Не удалось прочитать базу рекомендаций.":"Could not read the recommendation index.",
+    "Радио теперь подбирает музыку под слушателя":"Radio now picks music for you"
   };
 
   function defaultLanguage() {
@@ -84,6 +95,7 @@ const RetroI18n = (() => {
       [/^Все платформы · /, "All platforms · "],
       [/^Осталось /, "Remaining "],
       [/^(\d+) мин$/, "$1 min"],
+      [/^Загрузка… (\d+)%$/, (_, percent) => "Downloading… "+percent+"%"],
       [/^· выбрано (\d+)$/, "· $1 selected"],
       [/^Применить · /, "Apply · "],
       [/^Повтор · (.*)$/, (_, mode) => "Repeat · "+(english[mode] || mode)],

@@ -83,6 +83,15 @@ final class BetaIndexStore {
         if (pointer.exists() && !pointer.delete()) pointer.deleteOnExit();
     }
 
+    /** Removes unfinished downloads left behind by an interrupted update. */
+    static synchronized void clearTemporary(Context context) {
+        File[] children = root(context).listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            if (child.isFile() && child.getName().startsWith("beta-index-")) child.delete();
+        }
+    }
+
     private static File currentDirectory(Context context) {
         int version = version(context);
         if (version <= 0) return null;

@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
     private boolean visualActive;
     private boolean fullscreen;
     private int previousOrientation;
+    private final BetaIndexDownloader.Listener indexListener = status -> publish("index", status);
 
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
@@ -112,14 +113,6 @@ public final class MainActivity extends Activity {
         bound = bindService(new Intent(this, RadioService.class).setAction(RadioService.LOCAL),
                 connection, BIND_AUTO_CREATE);
         view.loadUrl(UI);
-        if (BetaIndexUpdater.configured()) {
-            requests.execute(() -> {
-                boolean updated = BetaIndexUpdater.update(this);
-                if (updated) main.post(() -> {
-                    if (!isFinishing() && !isDestroyed()) view.reload();
-                });
-            });
-        }
         if (PlaylistUpdater.configured()) {
             requests.execute(() -> {
                 boolean updated = PlaylistUpdater.update(this);
@@ -237,6 +230,10 @@ public final class MainActivity extends Activity {
                 }
             } else if (command.equals("sync")) {
                 publishState();
+            } else if (command.equals("downloadIndex")) {
+                requestDownloadNotifications();
+                BetaIndexDownloader.start(this);
+                publishIndexStatus();
             } else if (command.equals("visualActive")) {
                 visualActive = data.optBoolean("enabled");
                 if (radio != null) radio.setVisualActive(visualActive);
@@ -319,7 +316,10 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == NOTIFICATION_PERMISSION && radio != null) radio.refreshDownloadNotification();
+        if (requestCode == NOTIFICATION_PERMISSION) {
+            if (radio != null) radio.refreshDownloadNotification();
+            BetaIndexDownloader.refreshNotification(this);
+        }
     }
 
     private void loadPlaylists(JSONObject data) {
@@ -424,10 +424,21 @@ public final class MainActivity extends Activity {
     private void publishState() {
         if (radio == null || !pageReady) return;
         try {
-            publish("state", radio.state());
+            JSONObject state = radio.state();
+            state.put("indexReady", BetaIndexDownloader.ready(this));
+            state.put("indexDownloading", BetaIndexDownloader.downloading());
+            state.put("indexProgress", BetaIndexDownloader.progress());
+            publish("state", state);
         } catch (JSONException error) {
             publish("message", "Не удалось прочитать состояние плеера");
         }
+    }
+
+    private void publishIndexStatus() {
+        if (!pageReady) return;
+        try {
+            publish("index", BetaIndexDownloader.status(this));
+        } catch (JSONException ignored) {}
     }
 
     private final Runnable tick = new Runnable() {
@@ -451,6 +462,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         visible = true;
+        BetaIndexDownloader.addListener(indexListener);
         observe();
         publishState();
         main.post(tick);
@@ -458,6 +470,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStop() {
         visible = false;
+        BetaIndexDownloader.removeListener(indexListener);
         observe();
         main.removeCallbacks(tick);
         super.onStop();
