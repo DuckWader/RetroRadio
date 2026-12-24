@@ -101,5 +101,88 @@ class AllPlatformsTests(unittest.TestCase):
         self.assertTrue((self.results / 'Genesis-over-30s.csv').is_file())
 
 
+class HelperTests(unittest.TestCase):
+    def test_normalize_url_encodes_raw_percent_and_hash(self):
+        raw = 'https://www.vizzed.com/videogames/snes/music/Yuu%20Yuu%20Hakusho/Toguro%20100%%20[Yuu%20Yuu%20Hakusho].mp3'
+        self.assertEqual(
+            analyzer.normalize_url(raw),
+            'https://www.vizzed.com/videogames/snes/music/Yuu%20Yuu%20Hakusho/Toguro%20100%25%20%5BYuu%20Yuu%20Hakusho%5D.mp3')
+        raw_hash = 'https://www.vizzed.com/videogames/amiga/music/Warp/In-Game%20BGM%20#4%20[Warp%20(Amiga)].mp3'
+        self.assertEqual(
+            analyzer.normalize_url(raw_hash),
+            'https://www.vizzed.com/videogames/amiga/music/Warp/In-Game%20BGM%20%234%20%5BWarp%20(Amiga)%5D.mp3')
+        self.assertEqual(
+            analyzer.normalize_url('https://www.vizzed.net/32x/music/Darxide/Sound%20Test.mp3'),
+            'https://www.vizzed.com/videogames/32x/music/Darxide/Sound%20Test.mp3')
+
+    def test_id3_audio_offset(self):
+        header = b'ID3\x03\x00\x00\x00\x00\x00\x14' + b'\x00' * 20
+        self.assertEqual(analyzer.id3_audio_offset(header), 30)
+        self.assertEqual(analyzer.id3_audio_offset(header + b'\xff\xfb'), 30)
+        self.assertEqual(analyzer.id3_audio_offset(b'not id3 data'), 0)
+
+    def test_recovery_markers_keep_legacy_date_marker(self):
+        self.assertEqual(analyzer.recovery_marker('date', 7), -7)
+        self.assertNotEqual(analyzer.recovery_marker('title', 7), -7)
+        self.assertNotEqual(analyzer.recovery_marker('title', 7), analyzer.recovery_marker('score', 7))
+
+    def test_recover_missing_links_tries_multiple_orders(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            work = pathlib.Path(temporary)
+            with contextlib.closing(analyzer.open_catalogue(work)) as db:
+                with db:
+                    db.execute("INSERT INTO meta VALUES ('primary_order', 'duration')")
+                    db.execute("INSERT INTO catalogue VALUES (1, 'https://www.vizzed.com/videogames/gen/music/a.mp3', 'A', 60)")
+                    db.execute("INSERT INTO pages VALUES (31, 89, 1, 100)")
+                    db.execute("INSERT INTO pages VALUES (31, 89, -1, 100)")
+                    db.execute("INSERT INTO pages VALUES (31, 89, -2, 100)")
+                calls = []
+
+                def fake_page(platform, low, high, page, order):
+                    calls.append((order, page))
+                    track_id = 1000 + len(calls)
+                    return 100, 2, [(track_id, f'https://www.vizzed.com/videogames/gen/music/{track_id}.mp3', 'T', 60)]
+
+                with patch.object(analyzer, 'catalogue_page', side_effect=fake_page):
+                    found = analyzer.recover_missing_links(db, 'gen', {(31, 89): 100})
+                self.assertTrue(found)
+                orders = {order for order, _ in calls}
+                self.assertNotIn('date', orders)
+                self.assertIn('title', orders)
+                self.assertIn('score', orders)
+                markers = {row[0] for row in db.execute('SELECT page FROM pages WHERE low=31 AND high=89')}
+                self.assertIn(analyzer.recovery_marker('title', 1), markers)
+
+    def test_analyse_skips_large_id3_tag(self):
+        tag_end = 3_000_000
+        header = bytearray(b'ID3\x03\x00\x00\x00\x00\x00\x00')
+        size = tag_end - 10
+        header[6] = (size >> 21) & 0x7f
+        header[7] = (size >> 14) & 0x7f
+        header[8] = (size >> 7) & 0x7f
+        header[9] = size & 0x7f
+        calls = []
+
+        def fetch(url, byte_limit, start=0):
+            calls.append((start, byte_limit))
+            if start == 0:
+                return bytes(header) + b'\x00' * (150 - len(header)), 206
+            return b'\x00' * 1024, 206
+
+        def decode(audio):
+            if audio[:3] == b'ID3':
+                return analyzer.np.zeros(0, dtype='<f4')
+            return analyzer.np.zeros(analyzer.window_seconds * analyzer.rate, dtype='<f4')
+
+        with patch.object(analyzer, 'fetch_audio', side_effect=fetch), \
+                patch.object(analyzer, 'decode_audio', side_effect=decode), \
+                patch.object(analyzer, 'descriptors', return_value=b'vector') as descriptors:
+            result = analyzer.analyse((1, 'https://www.vizzed.com/videogames/ds/music/Game/1.mp3', 'Track', 150))
+        self.assertEqual(result, (1, b'vector'))
+        self.assertEqual(calls[0], (0, analyzer.download_sizes[0]))
+        self.assertEqual(calls[1][0], tag_end)
+        descriptors.assert_called_once()
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -447,3 +447,39 @@ html,body { height:100%; margin:0; overflow:hidden; background:#191626 }
 #retro-radio-preview .rr-index-bar span { display:block; height:100%; width:0; background:var(--rr-mint); transition:width .2s linear }
 #retro-radio-preview .rr-index-progress[role="status"] { margin-top:0 }
 #retro-radio-preview .rr-sheet .rr-index-progress { margin-top:2px }
+
+/* Playlists and community */
+#retro-radio-preview .rr-playlist-row .rr-copy { gap:1px }
+#retro-radio-preview .rr-playlist-desc { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--rr-cream) }
+#retro-radio-preview .rr-row-actions button.rr-arrow { font-size:17px; font-weight:800; line-height:1 }
+#retro-radio-preview .rr-error { color:var(--rr-orange); font-size:12px }
+#retro-radio-preview .rr-field { display:grid; gap:4px }
+#retro-radio-preview .rr-field label { color:var(--rr-muted); font-size:12px }
+#retro-radio-preview input[type="text"], #retro-radio-preview textarea {
+  width:100%; min-width:0; min-height:42px; border:1px solid var(--rr-line); border-radius:9px;
+  background:var(--rr-panel); color:var(--rr-cream); padding:8px 10px; font:inherit;
+}
+#retro-radio-preview textarea { min-height:92px; resize:vertical; line-height:1.35 }
+#retro-radio-preview input[type="text"]::placeholder, #retro-radio-preview textarea::placeholder { color:var(--rr-muted) }
+#retro-radio-preview .rr-author-control { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; align-items:stretch }
+#retro-radio-preview .rr-author-control label { display:block }
+#retro-radio-preview .rr-control.rr-author-control input[type="text"] { width:100%; height:auto; flex:initial }
+#retro-radio-preview button.rr-playlist-pick { width:100%; min-height:46px; text-align:start; justify-content:space-between; padding:6px 10px; font-weight:600 }
+#retro-radio-preview button.rr-playlist-pick > span:first-child { min-width:0; display:grid; gap:1px }
+#retro-radio-preview button.rr-playlist-pick small { font-size:11px; font-weight:400 }
+#retro-radio-preview .rr-sheet-heading { margin:4px 0 0; padding-top:8px; border-top:1px solid var(--rr-line); font-size:12px; color:var(--rr-muted); text-transform:uppercase; letter-spacing:.4px; font-weight:700 }
+#retro-radio-preview .rr-sheet { max-height:min(86dvh,640px); overflow:auto; overscroll-behavior:contain }
+#retro-radio-preview .rr-playlist-pick-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; align-items:stretch }
+#retro-radio-preview .rr-playlist-pick-row button.rr-playlist-pick { height:100%; min-height:46px }
+#retro-radio-preview .rr-playlist-pick-row button.rr-playlist-pick-delete { min-width:44px; min-height:46px; padding:5px; align-self:stretch }
+#retro-radio-preview .rr-community-tools { flex-wrap:nowrap; flex-shrink:0; gap:6px }
+#retro-radio-preview .rr-community-tools .rr-sort {
+  width:36px; min-width:36px; height:36px; min-height:36px; padding:0; margin:0; flex:none;
+}
+#retro-radio-preview .rr-community-tools .rr-sort .rr-pixel { width:18px; height:18px }
+#retro-radio-preview .rr-playlist-tabs { flex-wrap:nowrap; gap:6px }
+#retro-radio-preview .rr-playlist-tabs button {
+  flex:1 1 auto; min-width:0; min-height:38px; padding:6px 8px; font-size:12px; white-space:nowrap;
+}
+#retro-radio-preview .rr-playlist-tabs .rr-with-icon { gap:5px }
+#retro-radio-preview .rr-playlist-tabs .rr-with-icon .rr-pixel { width:15px; height:15px }

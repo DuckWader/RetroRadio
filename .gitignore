@@ -10,6 +10,8 @@ local.properties
 *.keystore
 keystore.properties
 .keys/
+server/playlists-api/config.php
+server/playlists-api/seed.json
 
 # release artifacts and caches
 *.apk

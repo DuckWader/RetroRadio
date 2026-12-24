@@ -17,6 +17,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.provider.DocumentsContract;
+import android.util.Log;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -52,6 +53,7 @@ public final class MainActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService requests = Executors.newFixedThreadPool(3);
     private final VizzedCatalog catalog = new VizzedCatalog();
+    private PlaylistRepository playlistRepository;
     private WebView view;
     private FrameLayout content;
     private volatile RadioService radio;
@@ -78,6 +80,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        playlistRepository = new PlaylistRepository(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             var attributes = getWindow().getAttributes();
@@ -113,14 +116,6 @@ public final class MainActivity extends Activity {
         bound = bindService(new Intent(this, RadioService.class).setAction(RadioService.LOCAL),
                 connection, BIND_AUTO_CREATE);
         view.loadUrl(UI);
-        if (PlaylistUpdater.configured()) {
-            requests.execute(() -> {
-                boolean updated = PlaylistUpdater.update(this);
-                if (updated) main.post(() -> {
-                    if (pageReady && !isFinishing() && !isDestroyed()) publish("playlistsUpdated", true);
-                });
-            });
-        }
     }
 
     private void configureWebView() {
@@ -217,7 +212,7 @@ public final class MainActivity extends Activity {
             JSONObject data = new JSONObject(message);
             String command = data.getString("command");
             if (command.equals("playlists")) {
-                loadPlaylists(data);
+                playlists(data);
             } else if (command.equals("search") || command.equals("top") || command.equals("recommendations")
                     || command.equals("random") || command.equals("gamePicks")
                     || ("preview".equals(BuildConfig.FLAVOR) || "store".equals(BuildConfig.FLAVOR))
@@ -322,17 +317,15 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void loadPlaylists(JSONObject data) {
+    private void playlists(JSONObject data) {
         int token = data.optInt("token");
+        String op = data.optString("op");
         requests.execute(() -> {
-            JSONObject response = new JSONObject();
+            JSONObject response = playlistRepository.execute(op, data);
             try {
-                response.put("token", token).put("playlists", Playlists.read(this));
-            } catch (JSONException | RuntimeException error) {
-                try {
-                    response.put("token", token).put("error", "Не удалось прочитать подборки");
-                } catch (JSONException ignored) {}
-            }
+                response.put("op", op);
+                response.put("token", token);
+            } catch (JSONException ignored) {}
             main.post(() -> publish("playlists", response));
         });
     }
@@ -367,41 +360,84 @@ public final class MainActivity extends Activity {
                         recent.add(pair.optString(0));
                         games.merge(pair.optString(1), 1, Integer::sum);
                     }
-                    var rows = beta ? BetaRadio.load(this).batch(filters, RadioService.readSeeds(data.optJSONArray("seeds")),
-                            signals, recent, games.keySet(), java.util.Set.of(), seedTrack) : gamePicks
-                            ? catalog.gamePicks(filters.platforms(), filters.minSeconds(), filters.rejected(),
-                            filters.rejectedGames(), games.keySet(), filters.taste())
-                            : catalog.radio(filters.platforms(), filters.minSeconds(), filters.rejected(),
-                            filters.rejectedGames(), recent, games, java.util.Set.of(), filters.taste());
-                    if (beta) {
-                        // Platforms missing from the beta index (for example catalogues
-                        // fetched by the playlist editor) play from the live catalogue.
-                        var index = BetaRadio.load(this);
-                        var missing = new java.util.LinkedHashSet<>(filters.platforms());
-                        missing.removeAll(index.platforms());
-                        if (rows.isEmpty() || !missing.isEmpty()) {
-                            var extra = catalog.radio(missing.isEmpty() ? filters.platforms() : java.util.List.copyOf(missing),
-                                    filters.minSeconds(), filters.rejected(), filters.rejectedGames(),
-                                    recent, games, java.util.Set.of(), filters.taste());
-                            if (rows.isEmpty()) {
-                                rows = extra;
-                            } else {
-                                var merged = new java.util.ArrayList<>(rows);
-                                var seen = new java.util.HashSet<String>();
-                                for (var row : merged) seen.add(row.id());
-                                for (var row : extra) if (seen.add(row.id())) merged.add(row);
-                                rows = merged;
+                    BetaRadio index = null;
+                    if (BetaIndexDownloader.ready(this)) {
+                        try { index = BetaRadio.load(this); }
+                        catch (Exception error) { Log.w("RetroRadio", "Local index unavailable", error); }
+                    }
+                    boolean useLocal = index != null;
+                    if (useLocal && !beta && !filters.platforms().isEmpty()) {
+                        boolean covered = false;
+                        for (String item : filters.platforms()) {
+                            if (index.platforms().contains(item)) { covered = true; break; }
+                        }
+                        if (!covered) useLocal = false;
+                    }
+                    java.util.List<VizzedCatalog.Track> rows;
+                    RadioService.RadioFilters activeFilters = filters;
+                    if (useLocal) {
+                        if (activeFilters.platforms().isEmpty()) {
+                            activeFilters = new RadioService.RadioFilters(java.util.List.copyOf(index.platforms()),
+                                    activeFilters.minSeconds(), activeFilters.rejected(),
+                                    activeFilters.rejectedGames(), activeFilters.taste());
+                        }
+                        rows = index.batch(activeFilters, RadioService.readSeeds(data.optJSONArray("seeds")),
+                                signals, recent, games.keySet(), java.util.Set.of(), seedTrack);
+                        if (gamePicks) {
+                            var unique = new java.util.ArrayList<VizzedCatalog.Track>();
+                            var seenGames = new java.util.HashSet<String>();
+                            for (var row : rows) if (seenGames.add(row.gameKey())) unique.add(row);
+                            rows = unique;
+                        }
+                        if (beta) {
+                            // Platforms missing from the beta index (for example catalogues
+                            // fetched by the playlist editor) play from the live catalogue.
+                            var missing = new java.util.LinkedHashSet<>(activeFilters.platforms());
+                            missing.removeAll(index.platforms());
+                            if (rows.isEmpty() || !missing.isEmpty()) {
+                                var extra = catalog.radio(missing.isEmpty() ? activeFilters.platforms() : java.util.List.copyOf(missing),
+                                        activeFilters.minSeconds(), activeFilters.rejected(), activeFilters.rejectedGames(),
+                                        recent, games, java.util.Set.of(), activeFilters.taste());
+                                if (rows.isEmpty()) {
+                                    rows = extra;
+                                } else {
+                                    var merged = new java.util.ArrayList<>(rows);
+                                    var seen = new java.util.HashSet<String>();
+                                    for (var row : merged) seen.add(row.id());
+                                    for (var row : extra) if (seen.add(row.id())) merged.add(row);
+                                    rows = merged;
+                                }
                             }
                         }
+                    } else {
+                        rows = gamePicks
+                                ? catalog.gamePicks(activeFilters.platforms(), activeFilters.minSeconds(), activeFilters.rejected(),
+                                activeFilters.rejectedGames(), games.keySet(), activeFilters.taste())
+                                : catalog.radio(activeFilters.platforms(), activeFilters.minSeconds(), activeFilters.rejected(),
+                                activeFilters.rejectedGames(), recent, games, java.util.Set.of(), activeFilters.taste());
                     }
                     result = new VizzedCatalog.Page(rows, rows.isEmpty() ? page : page + 1);
                 } else {
-                    result = command.equals("top") ? catalog.top(platform, page)
-                            : catalog.search(query, platform, data.optString("gameId"),
-                            data.optString("game"), page, data.optBoolean("games"), data.optBoolean("composer"));
+                    String gameId = data.optString("gameId");
+                    String exactGame = data.optString("game");
+                    boolean gamesOnly = data.optBoolean("games");
+                    boolean composer = data.optBoolean("composer");
+                    BetaRadio index = null;
+                    if (command.equals("search") && BetaIndexDownloader.ready(this) && !composer
+                            && (!gameId.matches("[0-9]+") || !exactGame.isEmpty())) {
+                        try { index = BetaRadio.load(this); }
+                        catch (Exception error) { Log.w("RetroRadio", "Local index unavailable", error); }
+                    }
+                    if (index != null) {
+                        result = index.search(query, platform, exactGame, page, gamesOnly);
+                    } else {
+                        result = command.equals("top") ? catalog.top(platform, page)
+                                : catalog.search(query, platform, gameId, exactGame, page, gamesOnly, composer);
+                    }
                 }
                 response.put("page", page).put("result", result.json());
             } catch (Exception error) {
+                Log.w("RetroRadio", "Catalogue " + command + " failed", error);
                 try { response.put("error", beta ? "Не удалось прочитать базу рекомендаций." : "Vizzed недоступен. Проверь интернет и попробуй ещё раз."); }
                 catch (JSONException ignored) {}
             }
@@ -425,6 +461,7 @@ public final class MainActivity extends Activity {
         if (radio == null || !pageReady) return;
         try {
             JSONObject state = radio.state();
+            state.put("authorName", PlaylistStore.authorName(this));
             state.put("indexReady", BetaIndexDownloader.ready(this));
             state.put("indexDownloading", BetaIndexDownloader.downloading());
             state.put("indexProgress", BetaIndexDownloader.progress());

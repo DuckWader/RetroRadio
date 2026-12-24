@@ -3,7 +3,7 @@ plugins {
 }
 
 def betaIndexUrl = (project.findProperty('betaIndexUrl') ?: '').toString()
-def playlistsUrl = (project.findProperty('playlistsUrl') ?: '').toString()
+def communityApiUrl = (project.findProperty('communityApiUrl') ?: 'https://retroradio.ifree.page/api/index.php').toString()
 
 def keystorePropertiesFile = rootProject.file('keystore.properties')
 def keystoreProperties = new Properties()
@@ -22,7 +22,7 @@ android {
         versionCode 19
         versionName '0.2.16'
         buildConfigField 'String', 'BETA_INDEX_URL', "\"${betaIndexUrl}\""
-        buildConfigField 'String', 'PLAYLISTS_URL', "\"${playlistsUrl}\""
+        buildConfigField 'String', 'COMMUNITY_API_URL', "\"${communityApiUrl}\""
     }
 
     signingConfigs {

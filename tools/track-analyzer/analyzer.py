@@ -41,8 +41,11 @@ rate = 16000
 window_seconds = 10
 window = 1024
 hop = 256
-download_sizes = (1_500_000, 3_000_000)
+download_sizes = (1_500_000, 3_000_000, 6_000_000, 12_000_000)
 feature_version = 3
+primary_order = 'date'
+recovery_orders = ('date', 'title', 'score', 'rating')
+recovery_page_stride = 100000
 frequency = np.fft.rfftfreq(window, 1 / rate)
 hann = np.hanning(window)
 band_edges = np.geomspace(35, rate / 2 + 1, 17)
@@ -88,7 +91,7 @@ next_start = 0.0
 not_before = 0.0
 
 
-def get(url, byte_limit=None):
+def get(url, byte_limit=None, byte_start=0):
     global next_start, not_before
     with starts:
         while not stopping.is_set():
@@ -101,10 +104,10 @@ def get(url, byte_limit=None):
         next_start = time.monotonic() + .13
     headers = {'User-Agent': 'RetroRadio audio feature test'}
     if byte_limit is not None:
-        headers['Range'] = f'bytes=0-{byte_limit - 1}'
+        headers['Range'] = f'bytes={byte_start}-{byte_start + byte_limit - 1}'
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as response:
-            return response.read(byte_limit), response.status
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=45) as response:
+            return response.read() if byte_limit is None else response.read(byte_limit), response.status
     except urllib.error.HTTPError as error:
         if error.code in (429, 503):
             retry = error.headers.get('Retry-After', '')
@@ -114,11 +117,69 @@ def get(url, byte_limit=None):
         raise
 
 
-def catalogue_page(platform, low, high, page, order='duration'):
+def normalize_url(raw):
+    raw = (raw or '').strip()
+    if not raw:
+        return ''
+    if raw.startswith('//'):
+        raw = 'https:' + raw
+    elif not re.match(r'^[a-zA-Z][a-zA-Z0-9+.-]*://', raw):
+        raw = urllib.parse.urljoin(host + '/', raw)
+    match = re.match(r'^(https?)://([^/]+)(/.*)?$', raw, re.I)
+    if not match:
+        return raw
+    scheme, hostname, path = match.groups()
+    scheme = 'https' if scheme.lower() == 'http' else scheme.lower()
+    hostname = hostname.lower()
+    path = path or '/'
+    # Vizzed's data-mp3 attributes contain raw '#', '%' and spaces in filenames.
+    # Decode existing escapes, then encode everything that is not a safe path character.
+    path = urllib.parse.quote(urllib.parse.unquote(path), safe="/:@!$&'()*+,;=-._~")
+    if hostname in ('www.vizzed.net', 'vizzed.net'):
+        hostname = 'www.vizzed.com'
+        if not path.startswith('/videogames/'):
+            path = '/videogames' + path
+    elif hostname in ('www.vizzed.com', 'vizzed.com'):
+        hostname = 'www.vizzed.com'
+        if not path.startswith('/videogames/') and re.match(r'^/[^/]+/', path):
+            path = '/videogames' + path
+    return f'{scheme}://{hostname}{path}'
+
+
+def id3_audio_offset(data):
+    if len(data) < 10 or data[:3] != b'ID3':
+        return 0
+    if any(byte & 0x80 for byte in data[6:10]):
+        return 0
+    size = ((data[6] & 0x7f) << 21) | ((data[7] & 0x7f) << 14) | ((data[8] & 0x7f) << 7) | (data[9] & 0x7f)
+    return 10 + size + (10 if data[5] & 0x10 else 0)
+
+
+def fetch_audio(url, size, start=0):
+    last = None
+    for attempt in range(4):
+        if stopping.is_set():
+            raise OSError('Остановлено')
+        try:
+            return get(url, size, start)
+        except urllib.error.HTTPError as error:
+            if error.code in (400, 404, 410, 416) or (400 <= error.code < 500 and error.code not in (408, 429)):
+                raise
+            last = error
+        except OSError as error:
+            last = error
+        if attempt == 3:
+            break
+        if stopping.wait(min(15.0, 1.5 * (2 ** attempt))):
+            raise OSError('Остановлено')
+    raise last if last is not None else OSError('Загрузка MP3 не удалась')
+
+
+def catalogue_page(platform, low, high, page, order=primary_order):
     query = {'system': platform, 'minduration': low, 'order': order, 'p': page}
     if high is not None:
         query['maxduration'] = high
-    for retry in range(3):
+    for retry in range(4):
         try:
             payload, _ = get(host + '/videogamemusic/song.php?' + urllib.parse.urlencode(query))
             source = payload.decode('utf-8', errors='replace')
@@ -142,13 +203,16 @@ def catalogue_page(platform, low, high, page, order='duration'):
             rows = []
             for item in root.xpath('//*[@data-mp3 and @data-share]'):
                 key = re.search(r'[?&]id=(\d+)', item.get('data-share', ''))
-                url = urllib.parse.urljoin(host, item.get('data-mp3', ''))
+                raw = item.get('data-mp3', '').strip()
+                url = normalize_url(raw if re.match(r'^https?://', raw, re.I) else urllib.parse.urljoin(host + '/', raw))
                 parsed = urllib.parse.urlsplit(url)
                 if (not key or parsed.hostname not in ('www.vizzed.com', 'vizzed.com') or parsed.scheme != 'https'
                         or not parsed.path.startswith(f'/videogames/{platform}/') or not parsed.path.lower().endswith('.mp3')):
                     continue
                 track_id = int(key[1])
                 duration = durations.get(track_id, 0)
+                if duration <= 0:
+                    duration = high if high is not None else low
                 if duration < low or (high is not None and duration > high):
                     continue
                 title = re.sub(r'</?vt>', '', item.get('data-title', '')).strip()
@@ -156,7 +220,7 @@ def catalogue_page(platform, low, high, page, order='duration'):
             total = int(counts[1].replace(',', ''))
             return total, int(pager[2]) if pager else (total + 49) // 50, rows
         except (OSError, ValueError):
-            if retry == 2 or stopping.wait(2 ** (retry + 1)):
+            if retry == 3 or stopping.wait(2 ** (retry + 1)):
                 raise
 
 
@@ -256,27 +320,63 @@ def descriptors(windows):
     return vector.tobytes()
 
 
+def decode_audio(audio):
+    try:
+        decoded = subprocess.run([str(ffmpeg), '-v', 'error', '-threads', '1', '-i', 'pipe:0',
+                                  '-ac', '1', '-ar', str(rate), '-f', 'f32le', 'pipe:1'], input=audio,
+                                 capture_output=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise OSError(f'Запуск FFmpeg: {error}') from error
+    return np.frombuffer(decoded.stdout, dtype='<f4')
+
+
+def enough(samples):
+    return len(samples) >= window_seconds * rate
+
+
 def analyse(track):
     track_id, url, title, duration = track
-    url = urllib.parse.quote(url, safe=':/?=%&')
+    url = normalize_url(url)
     decoded_seconds = 0
-    for size in download_sizes:
+    first_size = download_sizes[0]
+    try:
+        audio, _ = fetch_audio(url, first_size)
+    except OSError as error:
+        raise OSError(f'Загрузка MP3: {error}') from error
+    samples = decode_audio(audio)
+    decoded_seconds = len(samples) / rate
+    if enough(samples):
+        return track_id, descriptors(select_windows(samples))
+    tag_end = id3_audio_offset(audio)
+    if tag_end > 0 and tag_end >= len(audio) - 512:
         try:
-            audio, _ = get(url, size)
+            chunk, _ = fetch_audio(url, 2_500_000, tag_end)
+            chunk_samples = decode_audio(chunk)
+            decoded_seconds = max(decoded_seconds, len(chunk_samples) / rate)
+            if enough(chunk_samples):
+                return track_id, descriptors(select_windows(chunk_samples))
+        except OSError:
+            pass
+    for size in download_sizes[1:]:
+        try:
+            larger, _ = fetch_audio(url, size)
         except OSError as error:
             raise OSError(f'Загрузка MP3: {error}') from error
-        try:
-            decoded = subprocess.run([str(ffmpeg), '-v', 'error', '-threads', '1', '-i', 'pipe:0',
-                                      '-ac', '1', '-ar', str(rate), '-f', 'f32le', 'pipe:1'], input=audio,
-                                     capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
-        except (OSError, subprocess.SubprocessError) as error:
-            raise OSError(f'Запуск FFmpeg: {error}') from error
-        samples = np.frombuffer(decoded.stdout, dtype='<f4')
-        decoded_seconds = len(samples) / rate
-        if len(samples) >= window_seconds * rate:
+        samples = decode_audio(larger)
+        decoded_seconds = max(decoded_seconds, len(samples) / rate)
+        if enough(samples):
             return track_id, descriptors(select_windows(samples))
-        if len(audio) < size:
+        if len(larger) < size:
             break
+    if not stopping.is_set():
+        try:
+            full, _ = fetch_audio(url, None)
+            samples = decode_audio(full)
+            decoded_seconds = max(decoded_seconds, len(samples) / rate)
+            if enough(samples):
+                return track_id, descriptors(select_windows(samples))
+        except OSError:
+            pass
     raise ValueError(f'Only {decoded_seconds:.1f}s decoded from {duration}s: {title}')
 
 
@@ -285,6 +385,7 @@ def open_catalogue(work):
     db.execute('CREATE TABLE IF NOT EXISTS catalogue (id INTEGER PRIMARY KEY, url TEXT, title TEXT, seconds INTEGER)')
     db.execute('CREATE TABLE IF NOT EXISTS pages (low INTEGER, high INTEGER NOT NULL, page INTEGER, total INTEGER, PRIMARY KEY(low,high,page))')
     db.execute('CREATE TABLE IF NOT EXISTS failures (id INTEGER PRIMARY KEY, message TEXT)')
+    db.execute('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)')
     return db
 
 
@@ -296,10 +397,26 @@ def save_page(db, low, high, page, result):
     return total, pages
 
 
-def catalogue_ranges(db, platform, low, high):
+def primary_order_of(db):
+    row = db.execute("SELECT value FROM meta WHERE key='primary_order'").fetchone()
+    return row[0] if row is not None else primary_order
+
+
+def ensure_primary_order(db):
+    row = db.execute("SELECT value FROM meta WHERE key='primary_order'").fetchone()
+    if row is not None:
+        return row[0]
+    existing = db.execute('SELECT 1 FROM pages LIMIT 1').fetchone()
+    order = 'duration' if existing else primary_order
+    with db:
+        db.execute("INSERT OR REPLACE INTO meta VALUES ('primary_order', ?)", (order,))
+    return order
+
+
+def catalogue_ranges(db, platform, low, high, order):
     cached = db.execute('SELECT total FROM pages WHERE low=? AND high=? AND page=1', (low, high or 0)).fetchone()
     if cached is None:
-        total, pages = save_page(db, low, high, 1, catalogue_page(platform, low, high, 1))
+        total, pages = save_page(db, low, high, 1, catalogue_page(platform, low, high, 1, order))
     else:
         total = cached[0]
         pages = (total + 49) // 50
@@ -307,18 +424,19 @@ def catalogue_ranges(db, platform, low, high):
         yield (low, high), total, pages
     elif high is None or high > low:
         split = (low + high) // 2 if high is not None else low * 2
-        yield from catalogue_ranges(db, platform, low, split)
-        yield from catalogue_ranges(db, platform, split + 1, high)
+        yield from catalogue_ranges(db, platform, low, split, order)
+        yield from catalogue_ranges(db, platform, split + 1, high, order)
     else:
         print(f'Каталог ограничивает диапазон {low} сек. первыми 100 страницами.', flush=True)
         yield (low, high), total, 100
 
 
 def collect(db, platform, ranges):
+    order = primary_order_of(db)
     jobs = []
     totals = {}
     for lower, upper in ranges:
-        for (low, high), total, pages in catalogue_ranges(db, platform, lower, upper):
+        for (low, high), total, pages in catalogue_ranges(db, platform, lower, upper, order):
             totals[low, high] = total
             jobs.extend((low, high, page) for page in range(2, pages + 1))
     recorded = set(db.execute('SELECT low,high,page FROM pages'))
@@ -330,7 +448,8 @@ def collect(db, platform, ranges):
     pool = futures.ThreadPoolExecutor(max_workers=4)
     try:
         for offset in range(0, len(jobs), 12):
-            pending = {pool.submit(catalogue_page, platform, *job): job for job in jobs[offset:offset + 12]}
+            pending = {pool.submit(catalogue_page, platform, job[0], job[1], job[2], order): job
+                       for job in jobs[offset:offset + 12]}
             while pending:
                 ready, _ = futures.wait(pending, timeout=5, return_when=futures.FIRST_COMPLETED)
                 for task in ready:
@@ -351,36 +470,62 @@ def collect(db, platform, ranges):
     return totals, not failed
 
 
+def recovery_marker(order, page):
+    index = recovery_orders.index(order)
+    return -page if index == 0 else -(index * recovery_page_stride + page)
+
+
 def recover_missing_links(db, platform, totals):
-    # The site can repeat entries between pages tied on duration. Try a second ordering.
+    # Sorting by duration produces many ties, so Vizzed repeats/misses entries between pages.
+    # Try several orderings and remember completed pages for every ordering in the pages table.
     found = []
-    attempted = 0
-    for (low, high), total in totals.items():
-        bounds = low, high or 10**9
-        linked = db.execute('SELECT count(*) FROM catalogue WHERE seconds BETWEEN ? AND ?', bounds).fetchone()[0]
-        if linked >= total:
-            continue
-        pages = min(100, (total + 49) // 50)
-        for page in range(1, pages + 1):
-            marker = (low, high or 0, -page)
-            if db.execute('SELECT 1 FROM pages WHERE low=? AND high=? AND page=?', marker).fetchone():
-                continue
-            print(f'Ищу оставшиеся ссылки · от {low} сек. · страница {page}/{pages} · не хватает {total - linked}.', flush=True)
-            attempted += 1
-            try:
-                result = catalogue_page(platform, low, high, page, 'date')
-                for track in result[2]:
-                    if not db.execute('SELECT 1 FROM catalogue WHERE id=?', (track[0],)).fetchone():
-                        found.append(track)
-                save_page(db, low, high, -page, result)
-            except (OSError, ValueError):
-                print('Сайт не отдал страницу. Её можно проверить при следующем запуске.', flush=True)
-            if attempted >= 12:
-                print('Поиск остальных ссылок можно продолжить при следующем запуске.', flush=True)
-                return found
+    primary = primary_order_of(db)
+    orders = [order for order in recovery_orders if order != primary]
+    pool = futures.ThreadPoolExecutor(max_workers=4)
+    try:
+        for (low, high), total in totals.items():
+            bounds = low, high or 10**9
             linked = db.execute('SELECT count(*) FROM catalogue WHERE seconds BETWEEN ? AND ?', bounds).fetchone()[0]
             if linked >= total:
-                break
+                continue
+            pages = min(100, (total + 49) // 50)
+            for order in orders:
+                if linked >= total:
+                    break
+                todo = []
+                for page in range(1, pages + 1):
+                    marker = recovery_marker(order, page)
+                    if not db.execute('SELECT 1 FROM pages WHERE low=? AND high=? AND page=?',
+                                      (low, high or 0, marker)).fetchone():
+                        todo.append((page, marker))
+                if not todo:
+                    continue
+                before = linked
+                fetched = 0
+                print(f'Ищу оставшиеся ссылки · от {low} сек. · порядок {order} · страниц {len(todo)} · не хватает {total - linked}.', flush=True)
+                for offset in range(0, len(todo), 12):
+                    if linked >= total:
+                        break
+                    chunk = todo[offset:offset + 12]
+                    pending = {pool.submit(catalogue_page, platform, low, high, page, order): (page, marker)
+                               for page, marker in chunk}
+                    for task in futures.as_completed(pending):
+                        page, marker = pending[task]
+                        try:
+                            result = task.result()
+                        except (OSError, ValueError):
+                            print('Сайт не отдал страницу. Её можно проверить при следующем запуске.', flush=True)
+                            continue
+                        fetched += 1
+                        for track in result[2]:
+                            if not db.execute('SELECT 1 FROM catalogue WHERE id=?', (track[0],)).fetchone():
+                                found.append(track)
+                        save_page(db, low, high, marker, result)
+                    linked = db.execute('SELECT count(*) FROM catalogue WHERE seconds BETWEEN ? AND ?', bounds).fetchone()[0]
+                if len(todo) == pages and linked <= before:
+                    break
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
     return found
 
 
@@ -440,6 +585,7 @@ def run_audio(db, out, tracks, workers, expected, work, stem, other_saved):
     tracks = [track for track in tracks if track[0] not in saved]
     completed = 0
     consecutive_failures = 0
+    failure_printed = False
     interrupted = False
     last_export = started
     last_report = 0
@@ -457,11 +603,17 @@ def run_audio(db, out, tracks, workers, expected, work, stem, other_saved):
                     db.execute('DELETE FROM failures WHERE id=?', (key,))
                     completed += 1
                     consecutive_failures = 0
+                    failure_printed = False
                 except (OSError, ValueError, subprocess.SubprocessError) as error:
-                    db.execute('INSERT OR REPLACE INTO failures VALUES (?,?)', (item[0], str(error)))
-                    if consecutive_failures == 0:
-                        print(f'Трек {item[0]} · {error}', flush=True)
-                    consecutive_failures += 1
+                    message = str(error)
+                    db.execute('INSERT OR REPLACE INTO failures VALUES (?,?)', (item[0], message))
+                    if not failure_printed:
+                        print(f'Трек {item[0]} · {message}', flush=True)
+                        failure_printed = True
+                    permanent = ('HTTP Error 404' in message or 'HTTP Error 400' in message
+                                 or 'HTTP Error 410' in message or message.startswith('Only '))
+                    if not permanent:
+                        consecutive_failures += 1
                 if consecutive_failures == 24:
                     print('Слишком много ошибок подряд на этой платформе. Прогресс сохранён, можно запустить снова.', flush=True)
                     interrupted = True
@@ -595,7 +747,7 @@ def main():
         print(f'{key}: получено {len(vector)} байт характеристик')
         return
     results.mkdir(exist_ok=True)
-    print('RetroRadio · Анализатор музыки Vizzed · 1.6', flush=True)
+    print('RetroRadio · Анализатор музыки Vizzed · 1.7', flush=True)
     with (results / 'analyzer.lock').open('a+b') as lock:
         lock.seek(0)
         try:
@@ -635,6 +787,7 @@ def run(args, platform, other_saved):
     ranges = [(31, 89), (90, 149), (150, None)] if platform == 'gen' else duration_ranges
     print(f'\n{platforms[platform]}', flush=True)
     db = open_catalogue(work)
+    ensure_primary_order(db)
     out = sqlite3.connect(work / f'{stem}.sqlite')
     out.execute('CREATE TABLE IF NOT EXISTS features (track_id INTEGER PRIMARY KEY, vector BLOB NOT NULL)')
     if not args.export:

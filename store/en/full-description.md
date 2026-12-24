@@ -10,7 +10,8 @@ Turn on the radio and listen to soundtracks from NES, SNES, Mega Drive, Game Boy
 - **40+ platforms.** From Famicom and Sega Master System to PlayStation, Dreamcast and arcade boards.
 - **Search** by track, game and composer.
 - **Platform charts.**
-- **Author playlists** — curated themed lists that are updated over time.
+- **Playlists** — create your own track lists in Library, add tracks from the track menu, keep private playlists on your device or publish them to the community.
+- **Publishing and community** — unique author nickname, public playlists with description, likes and favorites, sorting and search by title, author and tracks; authors can rename, edit description and track order, unpublish and delete playlists.
 - **Full-screen player** with queue, repeat, shuffle and sleep timer.
 - **Visualizers**: spectrum, oscilloscope, sound flower and more.
 - **Track downloads** to `Music/RetroRadio`.

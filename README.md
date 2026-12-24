@@ -10,7 +10,7 @@ Android-плеер и интернет-радио для саундтреков 
 - 40+ платформ: NES, SNES, Mega Drive, PlayStation, Game Boy, Amiga, C64 и другие.
 - Поиск по трекам, играм и композиторам.
 - Топы треков по платформам.
-- Авторские подборки, которые обновляются с GitHub.
+- Плейлисты сообщества с авторами и лайками; личные плейлисты хранятся на устройстве.
 - Полноэкранный плеер, очередь, повтор, перемешивание, таймер сна.
 - Визуализации: спектр, осциллограф, «звуковой цветок» и другие эффекты.
 - Скачивание треков в папку `Music/RetroRadio`.
@@ -43,13 +43,16 @@ app/                    Android-приложение
   src/preview/          preview-флейвор и бета-UI
 tools/track-analyzer/   анализ треков и сборка индекса рекомендаций
 tools/playlist-editor/  настольный редактор подборок
+server/playlists-api/   PHP 8 + MySQL API плейлистов сообщества и модерация
 store/                  описания, скриншоты и материалы для магазинов
 docs/                   сборка и релизы
 ```
 
-## Индекс и подборки
+## Индекс и плейлисты
 
-Индекс рекомендаций (`beta-radio.bin`) и каталог платформ собираются анализатором и публикуются в GitHub Releases отдельного репозитория `DuckWader/retroradio-index` (тег `index`). Приложение скачивает их при запуске и кеширует, поэтому APK остаётся небольшим. Подборки скачиваются оттуда же. URL задаются в `gradle.properties` (`betaIndexUrl`, `playlistsUrl`).
+Индекс рекомендаций (`beta-radio.bin`) и каталог платформ собираются анализатором и публикуются в GitHub Releases отдельного репозитория `DuckWader/retroradio-index` (тег `index`). Приложение скачивает их при запуске и кеширует, поэтому APK остаётся небольшим. URL задаются в `gradle.properties` (`betaIndexUrl`).
+
+Плейлисты сообщества хранятся на собственном хостинге (PHP 8 + MySQL, исходники в `server/playlists-api`): публичные плейлисты, лайки и жалобы обрабатывает API, личные плейлисты остаются на устройстве. Адрес API задаётся в `gradle.properties` (`communityApiUrl`), по умолчанию — `https://retroradio.ifree.page/api/index.php`. Модерация доступна в `admin.php`. Пароль администратора и параметры БД задаются в `config.php` на хостинге (шаблон — `server/playlists-api/config.example.php`, реальный `config.php` в репозиторий не попадает). Схема БД — `server/playlists-api/schema.sql`.
 
 Инструменты:
 
@@ -80,7 +83,7 @@ Android player and internet radio for retro game soundtracks. The UI is a WebVie
 - 40+ platforms: NES, SNES, Mega Drive, PlayStation, Game Boy, Amiga, C64 and more.
 - Search by track, game and composer.
 - Platform track charts.
-- Author playlists updated from GitHub.
+- Community playlists with authors and likes; private playlists stay on the device.
 - Full-screen player with queue, repeat, shuffle and sleep timer.
 - Visualizers: spectrum, oscilloscope, sound flower and more.
 - Track downloads to `Music/RetroRadio`.

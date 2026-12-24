@@ -12,12 +12,33 @@ import re
 import sqlite3
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 import numpy as np
 
 
 FEATURE_COUNT = 68
 FEATURE_SCALE = 3000
+
+
+def normalize_url(raw):
+    raw = (raw or "").strip()
+    match = re.match(r"^(https?)://([^/]+)(/.*)?$", raw, re.I)
+    if not match:
+        return raw
+    scheme, hostname, path = match.groups()
+    scheme = "https" if scheme.lower() == "http" else scheme.lower()
+    hostname = hostname.lower()
+    path = path or "/"
+    path = quote(unquote(path), safe="/:@!$&'()*+,;=-._~")
+    if hostname in ("www.vizzed.net", "vizzed.net"):
+        hostname = "www.vizzed.com"
+        if not path.startswith("/videogames/"):
+            path = "/videogames" + path
+    elif hostname in ("www.vizzed.com", "vizzed.com"):
+        hostname = "www.vizzed.com"
+        if not path.startswith("/videogames/") and re.match(r"^/[^/]+/", path):
+            path = "/videogames" + path
+    return f"{scheme}://{hostname}{path}"
 
 
 class PopularSongs(HTMLParser):
@@ -67,6 +88,7 @@ def build(results, platforms, output):
         game_by_id = {}
         for i, vector in features:
             url, title, duration = catalogue[i]
+            url = normalize_url(url)
             path = urlsplit(url)
             if i in track_ids or path.scheme != "https" or path.hostname != "www.vizzed.com" or not path.path.startswith(f"/videogames/{platform}/music/"):
                 raise ValueError(f"Unexpected track ID or URL: {platform} {i}")

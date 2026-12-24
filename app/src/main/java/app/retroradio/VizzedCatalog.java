@@ -340,10 +340,25 @@ final class VizzedCatalog {
         }
         if (page > 1) parameters.add("p=" + page);
         String url = HOST + "/videogamemusic/song.php" + (parameters.length() == 0 ? "" : "?" + parameters);
-        Document document = Jsoup.connect(url).userAgent(USER_AGENT)
-                .timeout(14000).maxBodySize(3_000_000).get();
-        if (!isVizzedUrl(document.location())) throw new IOException("Неожиданный адрес каталога");
-        return parse(document, filters.getOrDefault("game", ""));
+        IOException lastFailure = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                Document document = Jsoup.connect(url).userAgent(USER_AGENT)
+                        .timeout(30000).maxBodySize(3_000_000).get();
+                if (!isVizzedUrl(document.location())) throw new IOException("Неожиданный адрес каталога");
+                return parse(document, filters.getOrDefault("game", ""));
+            } catch (IOException error) {
+                lastFailure = error;
+                if (attempt == 0) {
+                    try { Thread.sleep(250); }
+                    catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw error;
+                    }
+                }
+            }
+        }
+        throw lastFailure == null ? new IOException("Каталог Vizzed недоступен") : lastFailure;
     }
 
     static Page parse(Document document, String gameFilter) throws IOException {

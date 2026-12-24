@@ -39,7 +39,9 @@
     playing:false, wantsPlay:false, buffering:false, radio:false, station:false, startingStation:false, recommendationQueue:false,
     position:0, duration:0, loadingRadio:false, pendingDownloads:new Set(),
     liked:new Set(), disliked:new Set(), saved:new Set(), repeat:"off", shuffle:false, deadline:0, sleepMinutes:0, sleepResetOnMotion:false,
-    gameQueue:false, moreGames:false, loadingGame:"", playlists:[], playlistsLoaded:false, playlistsLoading:false, playlistsError:"", playlist:"",
+    gameQueue:false, moreGames:false, loadingGame:"",
+    community:[], communityLoaded:false, communityLoading:false, communityError:"", communitySort:"newest",
+    mine:[], mineLoaded:false, mineLoading:false, mineError:"", playlist:"", playlistTab:"mine", authorName:"", playlistForm:{}, sheetError:"",
     likedGames:new Map(), dislikedGames:new Map(),
     effect:"bars", covers:true, fullEffect:"", language:RetroI18n.defaultLanguage(), version:"",
     downloadFolder:"Music/RetroRadio", customFolder:false, folderAccess:false, sheet:null,
@@ -145,7 +147,15 @@
   const list = (rows, ranked=false) => rows.length ? `<div class="rr-list">${rows.map((track,index) => trackRow(track,ranked ? index+1 : "")).join("")}</div>` : empty("Треки не найдены");
   const chartTracks = (key=state.chart) => topFeeds.get(key)?.rows || [];
   const radioChart = () => state.chart;
-  const selectedPlaylist = () => state.playlists.find(playlist => playlist.id===state.playlist) || null;
+  const minePlaylist = id => state.mine.find(playlist => playlist.id===id) || null;
+  const communityPlaylist = id => state.community.find(playlist => playlist.id===id) || null;
+  const selectedPlaylist = () => {
+    const own = minePlaylist(state.playlist);
+    const pub = communityPlaylist(state.playlist);
+    if (own) return pub ? {...pub,...own,like_count:Math.max(0,Number(own.like_count) || 0),
+      liked:Boolean(own.liked),tracks:own.tracks} : own;
+    return pub || null;
+  };
   const homeTracks = () => state.home==="top" ? chartTracks(radioChart()) :
     state.home==="playlists" ? (selectedPlaylist()?.tracks || []) :
     homeFeeds.get(state.home)?.rows ?? [...state.liked].map(id => byId.get(id)).filter(Boolean);
@@ -197,7 +207,7 @@
     if (beta && !beta.complete) return;
     if (state.home==="top") { loadTop(radioChart()); return; }
     if (state.home==="playlists") {
-      loadPlaylists(force);
+      loadCommunity(force);
       return;
     }
     let model=homeFeeds.get(state.home);
@@ -221,33 +231,56 @@
       loadFeed(model,kind,{platforms:keys},1);
     }
   }
-  let playlistsToken=0;
-  let playlistsTimer=0;
-  let playlistsRetries=0;
-  let playlistsPending=false;
-  function loadPlaylists(force=false) {
-    if (!playerReady) return;
-    if (state.playlistsLoading) return;
-    if (!force && (state.playlistsLoaded || state.playlistsError)) return;
-    state.playlistsLoading=true;
-    state.playlistsError="";
-    playlistsToken=++nextToken;
-    send("playlists",{token:playlistsToken});
-    schedulePlaylistsTimeout();
+  let communityToken=0;
+  let communityTimer=0;
+  let communityRetries=0;
+  let mineToken=0;
+  let mineTimer=0;
+  let playlistBusy=false;
+  const playlistCallbacks=new Map();
+  function sendPlaylist(op, payload={}, callback=null) {
+    const token=++nextToken;
+    if (callback) playlistCallbacks.set(token,callback);
+    send("playlists",{op,...payload,token});
+    return token;
   }
-  function schedulePlaylistsTimeout() {
-    clearTimeout(playlistsTimer);
-    playlistsTimer=setTimeout(() => {
-      if (!state.playlistsLoading) return;
-      state.playlistsLoading=false;
-      if (playlistsRetries < 1) {
-        playlistsRetries++;
-        loadPlaylists(true);
+  function loadCommunity(force=false) {
+    if (!playerReady || state.communityLoading) return;
+    if (!force && (state.communityLoaded || state.communityError)) return;
+    state.communityLoading=true;
+    state.communityError="";
+    communityToken=++nextToken;
+    send("playlists",{op:"community",token:communityToken});
+    scheduleCommunityTimeout();
+  }
+  function scheduleCommunityTimeout() {
+    clearTimeout(communityTimer);
+    communityTimer=setTimeout(() => {
+      if (!state.communityLoading) return;
+      state.communityLoading=false;
+      if (communityRetries < 1) {
+        communityRetries++;
+        loadCommunity(true);
         return;
       }
-      state.playlistsLoaded=true;
-      state.playlistsError="Не удалось загрузить подборки";
+      state.communityLoaded=true;
+      state.communityError="network";
       if (state.page==="radio") render();
+    }, 10000);
+  }
+  function loadMine(force=false) {
+    if (!playerReady || state.mineLoading) return;
+    if (!force && state.mineLoaded) return;
+    state.mineLoading=true;
+    state.mineError="";
+    mineToken=++nextToken;
+    send("playlists",{op:"mine",token:mineToken});
+    clearTimeout(mineTimer);
+    mineTimer=setTimeout(() => {
+      if (!state.mineLoading) return;
+      state.mineLoading=false;
+      state.mineError="server";
+      if (state.page==="library" || state.sheet?.kind==="playlist-pick") render();
     }, 8000);
   }
   function loadSearch(more=false) {
@@ -255,6 +288,10 @@
     if (!more) searchFeed=feed();
     const query=state.query.trim();
     if (!query && !state.game) return;
+    if (!state.game && state.searchType==="playlists") {
+      loadCommunity();
+      return;
+    }
     loadFeed(searchFeed,"search",{
       query,
       gameId:state.game?.gameId || state.soundtrackId || "",
@@ -279,8 +316,8 @@
     const style=mode?.bandwidth ? " rr-canvas-spectrum" : mode?.renderer ? " rr-canvas-wave" : "";
     return `<canvas class="rr-canvas${style}" width="${mode?.bandwidth ? 75 : 76}" height="16" aria-hidden="true" data-effect="${effect}"></canvas>`;
   }
-  const homeChoices=[["top","Топ треков"],["radio","Случайные треки"],["liked","Любимые треки"],["games","Игры"]];
-  if (beta) homeChoices.push(["playlists","Подборки автора"]);
+  const homeChoices=[["top","Топ треков"],["radio","Случайные треки"],["liked","Любимые треки"],["games","Случайные игры"]];
+  if (beta) homeChoices.push(["playlists","Плейлисты сообщества"]);
   const timerChoices=sleepOptions.map(minutes => [String(minutes),minutes ? minutes+" мин" : "Выключен"]);
   const allPlatformChoices=[["","Все платформы"],...platformEntries];
   const chartChoices=[["","Все платформы"],...platformEntries];
@@ -348,31 +385,144 @@
         : button(action,withIcon(symbol,label),css,`${attrs} aria-label="${escape(title)}"`);
     }).join("");
   }
+  const playlistErrors = {
+    title:"Введите название плейлиста",
+    description:"Слишком длинное описание",
+    author_name:"Укажите имя автора",
+    nickname_taken:"Это имя уже занято другим автором",
+    banned:"Устройство заблокировано модератором",
+    local_track:"В публичный плейлист можно добавлять только треки Vizzed",
+    empty_public:"В публичном плейлисте должен остаться хотя бы один трек",
+    tracks:"Не удалось сохранить треки",
+    duplicate_track:"Этот трек уже есть в плейлисте",
+    limit_tracks:"Слишком много треков в плейлисте",
+    limit_device:"Слишком много плейлистов на устройстве",
+    limit_total:"Сервер перегружен, попробуйте позже",
+    forbidden:"Нет доступа к изменению плейлиста",
+    not_found:"Плейлист не найден",
+    device_id:"Ошибка устройства",
+    network:"Нет соединения с сервером плейлистов",
+    server:"Ошибка сервера плейлистов",
+    reason:"Слишком длинная причина жалобы",
+    too_large:"Плейлист слишком большой",
+    json:"Ошибка запроса",
+    body:"Ошибка запроса",
+    method:"Ошибка запроса",
+    liked:"Ошибка избранного",
+    cover:"Ошибка обложки",
+    id:"Ошибка плейлиста",
+    unknown_action:"Не удалось выполнить действие"
+  };
+  const playlistErrorText = code => playlistErrors[code] || playlistErrors.unknown_action;
+  const communitySortChoices=[["newest","Сначала новые"],["oldest","Сначала старые"],["alphabet","По алфавиту"],["likes","По лайкам"]];
+  const communitySortLabel = () => (communitySortChoices.find(([key])=>key===state.communitySort) || communitySortChoices[0])[1];
+  const playlistCreatedAt = playlist => Number(playlist.created_at || playlist.updated_at || 0);
+  function sortedCommunity() {
+    const items=[...state.community];
+    const newest=(a,b)=>playlistCreatedAt(b)-playlistCreatedAt(a) || String(a.id||"").localeCompare(String(b.id||""));
+    const oldest=(a,b)=>playlistCreatedAt(a)-playlistCreatedAt(b) || String(a.id||"").localeCompare(String(b.id||""));
+    if (state.communitySort==="oldest") return items.sort(oldest);
+    if (state.communitySort==="alphabet") return items.sort((a,b) =>
+      String(a.title||"").localeCompare(String(b.title||""),state.language==="ru" ? "ru" : "en",{numeric:true,sensitivity:"base"}) || newest(a,b));
+    if (state.communitySort==="likes") return items.sort((a,b) =>
+      (Number(b.like_count)||0)-(Number(a.like_count)||0) || newest(a,b));
+    return items.sort(newest);
+  }
+  const isVizzedTrack = track => Boolean(track) && /^[0-9]{1,12}$/.test(track.id) && Boolean(track.audio);
+  const playlistTrackCount = playlist => playlist.track_count ?? playlist.tracks?.length ?? 0;
+  const playlistLikeCount = playlist => playlist.is_public === false ? 0 : (playlist.like_count || 0);
+  const playlistStats = playlist => `Треков: ${playlistTrackCount(playlist)} · Лайков: ${playlistLikeCount(playlist)}`;
+  const playlistCover = playlist => {
+    const cover=playlist.tracks?.[0];
+    return cover ? artwork(cover) : thumb("radio");
+  };
+  const librarySelectedPlaylist = () => state.playlistTab==="favorites" ? selectedPlaylist() : minePlaylist(state.playlist);
+  const currentPlaylist = () => state.page==="library" && state.library==="playlists" && state.playlistTab!=="favorites"
+    ? librarySelectedPlaylist() : selectedPlaylist();
+  function playlistLikeButton(playlist) {
+    const label=playlist.liked ? "Убрать из избранного" : "Добавить в избранное";
+    return icon("playlist-like",playlist.liked ? "heart" : "heartOutline",label,"rr-feedback "+(playlist.liked ? "rr-on" : ""),
+      `data-id="${escape(playlist.id)}" aria-pressed="${Boolean(playlist.liked)}"`);
+  }
+  function playlistFavoriteButton(playlist) {
+    const label=playlist.liked ? "В избранном" : "В избранное";
+    return button("playlist-like",withIcon(playlist.liked ? "heart" : "heartOutline",label),playlist.liked ? "rr-on" : "",
+      `data-id="${escape(playlist.id)}" aria-pressed="${Boolean(playlist.liked)}"`);
+  }
+  function playlistRow(playlist) {
+    return `<div class="rr-row rr-playlist-row">${button("open-playlist",
+      `<span class="rr-lead">${playlistCover(playlist)}</span><span class="rr-copy"><span data-original>${escape(playlist.title)}</span>
+        <span class="rr-muted">Автор: ${escape(playlist.author_name || "—")}</span><span class="rr-muted">${escape(playlistStats(playlist))}</span></span>`,
+      "rr-track",`data-id="${escape(playlist.id)}"`)}
+      <div class="rr-row-actions">${playlistLikeButton(playlist)}</div></div>`;
+  }
+  function minePlaylistRow(playlist) {
+    const status=playlist.is_public ? "Публичный" : "Личный";
+    const author=playlist.is_public ? `<span class="rr-muted">Автор: ${escape(playlist.author_name || "—")}</span>` : "";
+    return `<div class="rr-row rr-playlist-row">${button("open-playlist",
+      `<span class="rr-lead">${playlistCover(playlist)}</span><span class="rr-copy"><span data-original>${escape(playlist.title)}</span>
+        <span class="rr-muted">${escape(status)} · ${escape(playlistStats(playlist))}</span>${author}</span>`,
+      "rr-track",`data-id="${escape(playlist.id)}"`)}
+      <div class="rr-row-actions">${icon("playlist-menu","more","Меню плейлиста","",`data-id="${escape(playlist.id)}"`)}</div></div>`;
+  }
+  function playlistTrackRow(track,index,total,owner) {
+    const playing=isPlayingTrack(track);
+    const controls=owner
+      ? button("playlist-track-up","↑","rr-icon rr-arrow",`aria-label="Поднять выше" data-index="${index}" ${index===0 ? "disabled" : ""}`)
+        +button("playlist-track-down","↓","rr-icon rr-arrow",`aria-label="Опустить ниже" data-index="${index}" ${index===total-1 ? "disabled" : ""}`)
+        +icon("track-menu","more","Действия с треком","",`data-id="${track.id}"`)
+      : rowFeedback(track.id)+icon("track-menu","more","Действия с треком","",`data-id="${track.id}"`);
+    return `<div class="rr-row ${playing ? "rr-current-row" : ""}" ${playing ? 'aria-current="true"' : ""}>
+      ${button("play-track",`<span class="rr-lead">${artwork(track)}</span><span class="rr-copy" data-original><span>${escape(track.title)}</span>
+        <span class="rr-muted">${escape(detailsOf(track))}</span></span><span class="rr-time">${trackTime(track)}</span>`,"rr-track",`data-id="${track.id}" title="${escape(track.title)}"`)}
+      <div class="rr-row-actions">${controls}</div></div>`;
+  }
+  function playlistDetail(playlist,context) {
+    const own=Boolean(playlist.mine || minePlaylist(playlist.id));
+    const isPublic=Boolean(playlist.is_public);
+    const tracks=playlist.tracks || [];
+    const backLabel=context==="library" ? "← Плейлисты" : context==="search" ? "← Поиск" : "← Сообщество";
+    return `<div class="rr-stack">
+      <div class="rr-between"><h3 data-original>${escape(playlist.title)}</h3>${button("close-playlist",backLabel,"rr-chip")}</div>
+      ${isPublic ? `<p class="rr-muted">Автор: ${escape(playlist.author_name || "—")}</p>` : own ? `<p class="rr-muted">Личный плейлист</p>` : ""}
+      ${playlist.description ? `<p class="rr-playlist-desc">${escape(playlist.description)}</p>` : ""}
+      <p class="rr-muted">${escape(playlistStats(playlist))}</p>
+      <div class="rr-flex">${button("play-playlist",withIcon("play","Слушать всё"),"rr-primary",tracks.length ? "" : "disabled")}
+        ${isPublic ? playlistFavoriteButton(playlist) : ""}
+        ${own ? button("playlist-menu","Управление","rr-chip",`data-id="${escape(playlist.id)}"`) : ""}</div>
+      ${!own && isPublic ? `<div class="rr-flex">${button("playlist-report","Пожаловаться","rr-chip",`data-id="${escape(playlist.id)}"`)}</div>` : ""}
+      ${tracks.length ? `<div class="rr-list">${tracks.map((track,index) => playlistTrackRow(track,index,tracks.length,own)).join("")}</div>` : empty("В плейлисте пока нет треков")}
+    </div>`;
+  }
   function playlistPanel() {
-    if (state.playlistsLoading && !state.playlistsLoaded) return loading("Загрузка подборок…");
-    if (state.playlistsError) return empty(state.playlistsError)+button("refresh-playlists","Повторить","rr-chip");
+    if (state.communityLoading && !state.community.length) return loading("Загрузка плейлистов…");
+    if (state.communityError && !state.community.length) return empty(playlistErrorText(state.communityError))+button("refresh-playlists","Повторить","rr-chip");
     const playlist=selectedPlaylist();
-    if (playlist) {
-      return `<div class="rr-stack"><div class="rr-between"><h3>${escape(playlist.title)}</h3>${button("close-playlist","← Подборки","rr-chip")}</div>
-        ${playlist.description ? `<p class="rr-muted">${escape(playlist.description)}</p>` : ""}
-        ${button("play-playlist",withIcon("play","Слушать подборку"),"rr-primary")}
-        ${list(playlist.tracks)}</div>`;
+    if (playlist) return playlistDetail(playlist,"home");
+    if (!state.community.length) return empty("Плейлисты сообщества пока не загружены");
+    return `<div class="rr-list">${sortedCommunity().map(playlistRow).join("")}</div>`;
+  }
+  function libraryPlaylistPanel() {
+    const tabs=`<div class="rr-flex rr-playlist-tabs">${chip("playlist-lib-tab",withIcon("queue","Мои плейлисты"),state.playlistTab==="mine",'data-kind="mine"')}${chip("playlist-lib-tab",withIcon("heart","Избранные плейлисты"),state.playlistTab==="favorites",'data-kind="favorites"')}</div>`;
+    const playlist=state.playlist ? librarySelectedPlaylist() : null;
+    if (playlist) return `<div class="rr-stack">${tabs}${playlistDetail(playlist,"library")}</div>`;
+    if (state.playlistTab==="favorites") {
+      if (state.communityLoading && !state.community.length) return `<div class="rr-stack">${tabs}${loading("Загрузка плейлистов…")}</div>`;
+      if (state.communityError && !state.community.length) return `<div class="rr-stack">${tabs}${empty(playlistErrorText(state.communityError))+button("refresh-playlists","Повторить","rr-chip")}</div>`;
+      const favorites=sortedCommunity().filter(item=>item.liked);
+      return `<div class="rr-stack">${tabs}${favorites.length ? `<div class="rr-list">${favorites.map(playlistRow).join("")}</div>` : empty("Здесь появятся избранные плейлисты")}</div>`;
     }
-    if (!state.playlists.length) return empty("Подборки автора пока не загружены");
-    return `<div class="rr-list">${state.playlists.map(playlist => {
-      const cover=playlist.tracks[0];
-      return `<div class="rr-row"><button type="button" data-action="open-playlist" data-id="${escape(playlist.id)}" class="rr-track">
-        <span class="rr-lead">${cover ? artwork(cover) : thumb("radio")}</span>
-        <span class="rr-copy" data-original><span>${escape(playlist.title)}</span><span class="rr-muted">${escape(playlist.description || playlist.tracks.length+" треков")}</span></span>
-        <span class="rr-time">${playlist.tracks.length}</span></button></div>`;
-    }).join("")}</div>`;
+    if (state.mineLoading && !state.mine.length) return `<div class="rr-stack">${tabs}${loading("Загрузка плейлистов…")}</div>`;
+    if (state.mineError && !state.mine.length) return `<div class="rr-stack">${tabs}${empty(playlistErrorText(state.mineError))+button("refresh-mine","Повторить","rr-chip")}</div>`;
+    return `<div class="rr-stack">${tabs}${button("playlist-create","Добавить плейлист","rr-primary")}
+      ${state.mine.length ? `<div class="rr-list">${state.mine.map(minePlaylistRow).join("")}</div>` : empty("Здесь появятся ваши плейлисты")}</div>`;
   }
   const activeList = () => {
     if (state.game) return gameTracks();
     if (state.page === "search") return searchFeed.rows;
     if (state.page === "tops") return chartTracks();
     if (state.page === "platforms" && state.browse) return chartTracks(state.browse);
-    if (state.page === "library" && state.library!=="games") return [...state[state.library]].map(id => byId.get(id));
+    if (state.page === "library" && (state.library==="liked" || state.library==="saved")) return [...state[state.library]].map(id => byId.get(id));
     return [];
   };
   const screens = {
@@ -407,7 +557,7 @@
       const busy=state.startingStation;
       const activeRadio=radioActive();
       const shortcut=isChart ? button("open-top","Все топы →","rr-chip",`data-platform="${chart}"`)
-        : isPlaylists ? button("refresh-playlists","Обновить","rr-chip",state.playlistsLoading ? "disabled" : "")
+        : isPlaylists ? `<div class="rr-flex rr-community-tools">${button("refresh-playlists","Обновить","rr-chip",state.communityLoading ? "disabled" : "")}${icon("community-sort","sort","Сортировка: "+communitySortLabel(),"rr-sort",`data-sort="${state.communitySort}"`)}</div>`
         : model ? (model.page ? button("refresh-home","Обновить","rr-chip",model.loading ? "disabled" : "") : "")
         : button("open-likes","Медиатека →","rr-chip");
       return `<div class="rr-stack">${visualizer()}
@@ -423,9 +573,12 @@
           : status || empty(state.home==="liked" ? "Здесь появятся понравившиеся треки" : state.home==="games" ? "Игры не найдены" : "Треки не найдены")}</div>`;
     },
     search() {
-      return `<div class="rr-stack"><input id="rr-query" class="rr-full" type="search" maxlength="200" aria-label="Поиск игр, треков и композиторов" placeholder="${state.searchType==="composer" ? "Например, Koji Kondo" : "Например, Chrono Trigger"}" value="${escape(state.query)}">
-        ${selectorRow("searchPlatform")}
-        <div class="rr-flex">${chip("search-type","Треки",state.searchType==="tracks",'data-kind="tracks"')}${chip("search-type","Игры",state.searchType==="games",'data-kind="games"')}${chip("search-type","Композиторы",state.searchType==="composer",'data-kind="composer"')}</div>
+      const playlists=state.searchType==="playlists";
+      const placeholder=playlists ? "Название, автор или трек" : state.searchType==="composer" ? "Например, Koji Kondo" : "Например, Chrono Trigger";
+      const ariaLabel=playlists ? "Поиск плейлистов по названию, автору и трекам" : "Поиск игр, треков и композиторов";
+      return `<div class="rr-stack"><input id="rr-query" class="rr-full" type="search" maxlength="200" aria-label="${ariaLabel}" placeholder="${placeholder}" value="${escape(state.query)}">
+        ${playlists ? "" : selectorRow("searchPlatform")}
+        <div class="rr-flex">${chip("search-type","Треки",state.searchType==="tracks",'data-kind="tracks"')}${chip("search-type","Игры",state.searchType==="games",'data-kind="games"')}${chip("search-type","Композиторы",state.searchType==="composer",'data-kind="composer"')}${chip("search-type","Плейлисты",playlists,'data-kind="playlists"')}</div>
         <div class="rr-results" aria-live="polite">${searchResults()}</div></div>`;
     },
     platforms() {
@@ -456,10 +609,12 @@
       return `<div class="rr-stack"><div class="rr-flex">
         ${chip("library-tab",withIcon("heart","Лайки"),state.library==="liked",'data-kind="liked"')}
         ${chip("library-tab",withIcon("download","Загрузки"),saved,'data-kind="saved"')}
-        ${chip("library-tab",withIcon("gamepad","Игры"),state.library==="games",'data-kind="games"')}</div>
+        ${chip("library-tab",withIcon("gamepad","Игры"),state.library==="games",'data-kind="games"')}
+        ${chip("library-tab",withIcon("queue","Плейлисты"),state.library==="playlists",'data-kind="playlists"')}</div>
         ${saved ? `<p class="rr-muted">Доступно офлайн · ${escape(state.downloadFolder)}</p>
           ${state.folderAccess ? "" : button("choose-folder","Открыть доступ ко всей папке","rr-chip")}` : ""}
-        ${state.library==="games" ? games(gameRows) :
+        ${state.library==="playlists" ? libraryPlaylistPanel() :
+          state.library==="games" ? games(gameRows) :
           rows.length ? button("play-library",withIcon("play","Слушать всё"),"rr-primary") + list(rows) : empty(saved ? "Здесь появятся скачанные треки" : "Здесь появятся понравившиеся треки")}</div>`;
     },
     settings() {
@@ -478,6 +633,9 @@
         <label class="rr-control"><span>Включить обложки альбомов</span><input type="checkbox" id="rr-covers" ${state.covers ? "checked" : ""}></label>
         ${selectorRow("language")}
         ${beta ? `<label class="rr-control"><span>Интересные факты</span><input type="checkbox" id="rr-facts" ${state.factsEnabled ? "checked" : ""}></label>` : ""}
+        <h3>Плейлисты</h3>
+        <div class="rr-control rr-author-control"><label for="rr-author-name"><span>Имя автора<br><small>Уникальное имя для публичных плейлистов</small></span></label>
+          <input type="text" id="rr-author-name" maxlength="40" placeholder="Ваше имя" value="${escape(state.authorName || "")}" autocomplete="off"></div>
         <h3>Хранилище</h3>
         <label class="rr-control"><span>Автозагрузка понравившихся песен<br><span class="rr-muted">Сохранять текущий трек с лайком во время воспроизведения</span></span><input type="checkbox" id="rr-auto-download" ${state.autoDownload ? "checked" : ""}></label>
         ${button("choose-folder",`<span>Папка загрузок<br><small data-original>${escape(state.downloadFolder)}</small></span><span aria-hidden="true">›</span>`,"rr-control rr-folder")}
@@ -563,7 +721,25 @@
     title.classList.toggle("rr-title-overflow",width>title.clientWidth+0.5);
     title.style.setProperty("--rr-title-duration",`${(width+32)/42}s`);
   }
+  function playlistSearchResults() {
+    const query=state.query.trim().toLocaleLowerCase();
+    if (state.playlist) {
+      const selected=selectedPlaylist();
+      if (selected) return playlistDetail(selected,"search");
+    }
+    if (state.communityLoading && !state.community.length) return loading("Загрузка плейлистов…");
+    if (state.communityError && !state.community.length) return empty(playlistErrorText(state.communityError))+button("refresh-playlists","Повторить","rr-chip");
+    const found=query ? sortedCommunity().filter(playlist => {
+      const title=String(playlist.title || "").toLocaleLowerCase();
+      const author=String(playlist.author_name || "").toLocaleLowerCase();
+      if (title.includes(query) || author.includes(query)) return true;
+      return (playlist.tracks || []).some(track => String(track.title || "").toLocaleLowerCase().includes(query));
+    }) : sortedCommunity();
+    if (!found.length) return state.communityLoaded ? empty(query ? "Плейлисты не найдены" : "Плейлистов пока нет") : loading("Загрузка плейлистов…");
+    return `<div class="rr-list">${found.map(playlistRow).join("")}</div>`;
+  }
   function searchResults() {
+    if (!state.game && state.searchType==="playlists") return playlistSearchResults();
     if (!state.query.trim()) return "";
     const rows=searchFeed.rows;
     const body=rows.length || (!searchFeed.loading && !searchFeed.error && searchFeed.page)
@@ -579,6 +755,11 @@
   }
   function render() {
     if (state.page==="radio" && !state.game) loadHome();
+    if (state.page==="library" && state.library==="playlists" && !state.game) {
+      if (state.playlistTab==="favorites") loadCommunity();
+      else loadMine();
+    }
+    if (state.page==="search" && state.searchType==="playlists" && !state.game) loadCommunity();
     if (state.page==="tops") loadTop(state.chart);
     if (state.page==="platforms" && state.browse && !state.game) loadTop(state.browse);
     const playerOpen = state.page==="player";
@@ -674,6 +855,10 @@
       title=label;
       content=`<div class="rr-pick-list rr-choice-list">${items.map(([key,name]) =>
         chip("choose-option",escape(name),key===value,`data-value="${escape(key)}"`)).join("")}</div>`;
+    } else if (kind==="community-sort") {
+      title="Сортировка плейлистов";
+      content=`<div class="rr-pick-list rr-choice-list">${communitySortChoices.map(([key,name]) =>
+        button("community-sort-option",escape(name),"rr-chip",`data-value="${escape(key)}" aria-pressed="${state.communitySort===key}"`)).join("")}</div>`;
     } else if (kind==="platforms") {
       title="Платформы для радио";
       content='<input type="search" class="rr-full" id="rr-pick-search" aria-label="Найти платформу" placeholder="Найти платформу">'
@@ -693,6 +878,81 @@
         <p>Источник музыки</p>${button("open-source","Vizzed Video Game Music") }
         <p>Проект</p>${button("open-github","GitHub проекта")}
         <p>Визуализация <strong>Webamp · Wave.js · WMP Legacy Visualizers (MIT)</strong></p>`;
+    } else if (kind==="playlist-menu") {
+      title="Плейлист";
+      const playlist=minePlaylist(id);
+      if (!playlist) {
+        content=empty("Плейлист не найден")+button("close-sheet","Закрыть");
+      } else {
+        content=`<p class="rr-muted" data-original>${escape(playlist.title)}</p>`
+          +button("playlist-rename","Переименовать","",`data-id="${escape(playlist.id)}"`)
+          +button("playlist-describe","Изменить описание","",`data-id="${escape(playlist.id)}"`)
+          +(playlist.is_public
+            ? button("playlist-unpublish","Сделать приватным","",`data-id="${escape(playlist.id)}"`)
+            : button("playlist-publish","Сделать публичным","",`data-id="${escape(playlist.id)}"`))
+          +button("playlist-delete-prompt","Удалить плейлист","",`data-id="${escape(playlist.id)}"`);
+      }
+    } else if (kind==="playlist-create") {
+      title=state.sheet.trackId ? "Новый плейлист" : "Добавить плейлист";
+      const track=state.sheet.trackId ? byId.get(state.sheet.trackId) : null;
+      content=`${track ? `<p class="rr-muted" data-original>${escape(track.title)}</p><p class="rr-muted">Трек будет добавлен в новый плейлист.</p>`
+          : `<p class="rr-muted">Плейлист будет храниться на этом устройстве, пока вы не сделаете его публичным.</p>`}
+        <div class="rr-field"><label for="rr-playlist-title">Название</label><input type="text" id="rr-playlist-title" maxlength="80" data-playlist-field="title" placeholder="Например, Любимая музыка" value="${escape(state.playlistForm.title || "")}"></div>
+        <div class="rr-field"><label for="rr-playlist-desc">Описание (необязательно)</label><textarea id="rr-playlist-desc" maxlength="500" data-playlist-field="description" placeholder="Пара слов о плейлисте">${escape(state.playlistForm.description || "")}</textarea></div>
+        ${state.sheetError ? `<p class="rr-error">${escape(playlistErrorText(state.sheetError))}</p>` : ""}
+        <div class="rr-confirm">${button("close-sheet","Отмена")}${button("playlist-create-submit","Создать","rr-primary")}</div>`;
+    } else if (kind==="playlist-rename") {
+      title="Переименовать плейлист";
+      content=`<div class="rr-field"><label for="rr-playlist-rename">Название</label><input type="text" id="rr-playlist-rename" maxlength="80" data-playlist-field="title" value="${escape(state.playlistForm.title || "")}"></div>
+        ${state.sheetError ? `<p class="rr-error">${escape(playlistErrorText(state.sheetError))}</p>` : ""}
+        <div class="rr-confirm">${button("close-sheet","Отмена")}${button("playlist-rename-submit","Сохранить","rr-primary")}</div>`;
+    } else if (kind==="playlist-describe") {
+      title="Описание плейлиста";
+      content=`<div class="rr-field"><label for="rr-playlist-description">Описание</label><textarea id="rr-playlist-description" maxlength="500" data-playlist-field="description" placeholder="Пара слов о плейлисте">${escape(state.playlistForm.description || "")}</textarea></div>
+        ${state.sheetError ? `<p class="rr-error">${escape(playlistErrorText(state.sheetError))}</p>` : ""}
+        <div class="rr-confirm">${button("close-sheet","Отмена")}${button("playlist-describe-submit","Сохранить","rr-primary")}</div>`;
+    } else if (kind==="playlist-publish") {
+      title="Публикация плейлиста";
+      content=`<p>Плейлист появится в разделе «Плейлисты сообщества». В публичный плейлист можно добавлять только треки Vizzed.</p>
+        <div class="rr-field"><label for="rr-playlist-author">Имя автора</label><input type="text" id="rr-playlist-author" maxlength="40" data-playlist-field="authorName" placeholder="Ваше имя" value="${escape(state.playlistForm.authorName || "")}"></div>
+        ${state.sheetError ? `<p class="rr-error">${escape(playlistErrorText(state.sheetError))}</p>` : ""}
+        <div class="rr-confirm">${button("close-sheet","Отмена")}${button("playlist-publish-submit","Опубликовать","rr-primary")}</div>`;
+    } else if (kind==="playlist-unpublish") {
+      title="Сделать плейлист приватным?";
+      content=`<p>Плейлист будет удалён из сообщества. Лайки и публикация будут сброшены.</p>
+        ${state.sheetError ? `<p class="rr-error">${escape(playlistErrorText(state.sheetError))}</p>` : ""}
+        <div class="rr-confirm">${button("close-sheet","Отмена")}${button("playlist-unpublish-confirm","Сделать приватным","rr-primary")}</div>`;
+    } else if (kind==="playlist-delete") {
+      title="Удалить плейлист?";
+      const playlist=minePlaylist(id);
+      content=`<p class="rr-muted" data-original>${escape(playlist?.title || "")}</p>
+        <p>Плейлист будет удалён с устройства.</p>${playlist?.is_public ? "<p>Он также будет удалён из сообщества.</p>" : ""}
+        ${state.sheetError ? `<p class="rr-error">${escape(playlistErrorText(state.sheetError))}</p>` : ""}
+        <div class="rr-confirm">${button("close-sheet","Отмена")}${button("playlist-delete-confirm","Удалить","rr-primary")}</div>`;
+    } else if (kind==="playlist-pick") {
+      title="Добавить в плейлист";
+      const track=byId.get(state.sheet.trackId);
+      let body;
+      if (state.mineLoading && !state.mine.length) body=loading("Загрузка плейлистов…","rr-loading-compact");
+      else if (state.mineError && !state.mine.length) body=empty(playlistErrorText(state.mineError))+button("refresh-mine","Повторить","rr-chip");
+      else if (!state.mine.length) body=empty("Плейлистов пока нет");
+      else body=`<div class="rr-pick-list">${state.mine.map(playlist => {
+        const contains=(playlist.tracks || []).some(item => item.id===state.sheet.trackId);
+        const blocked=playlist.is_public && !isVizzedTrack(track);
+        const hint=contains ? "Уже в плейлисте" : blocked ? "Только треки Vizzed" : playlist.is_public ? "Публичный" : "Личный";
+        return `<div class="rr-playlist-pick-row">${button("playlist-add-track",
+          `<span><span data-original>${escape(playlist.title)}</span><small>${escape(hint)}</small></span><span aria-hidden="true">${contains ? "✓" : "+"}</span>`,
+          "rr-control rr-playlist-pick",`data-id="${escape(playlist.id)}" ${contains || blocked ? "disabled" : ""}`)}
+          ${icon("playlist-delete-prompt","trash","Удалить плейлист","rr-playlist-pick-delete",`data-id="${escape(playlist.id)}"`)}</div>`;
+      }).join("")}</div>`;
+      content=`${track ? `<p class="rr-muted" data-original>${escape(track.title)}</p>` : ""}${body}
+        <div class="rr-confirm">${button("close-sheet","Закрыть")}${button("playlist-pick-create","Создать новый плейлист","rr-primary")}</div>`;
+    } else if (kind==="playlist-report") {
+      title="Жалоба на плейлист";
+      content=`<p class="rr-muted">Жалоба будет отправлена модератору.</p>
+        <div class="rr-field"><label for="rr-report-reason">Причина жалобы (необязательно)</label><textarea id="rr-report-reason" maxlength="300" data-playlist-field="reason" placeholder="Что не так с этим плейлистом?">${escape(state.playlistForm.reason || "")}</textarea></div>
+        ${state.sheetError ? `<p class="rr-error">${escape(playlistErrorText(state.sheetError))}</p>` : ""}
+        <div class="rr-confirm">${button("close-sheet","Отмена")}${button("playlist-report-submit","Отправить жалобу","rr-primary")}</div>`;
     } else if (kind==="delete") {
       title="Удалить скачанный трек?";
       const track=byId.get(id);
@@ -709,15 +969,26 @@
         +soundtrackButton(byId.get(state.queue[index]));
     } else {
       title=byId.get(id).title;
+      const ownerPlaylist=state.sheet.playlist ? minePlaylist(state.sheet.playlist) : null;
+      const ownerTracks=ownerPlaylist?.tracks || [];
+      const ownerIndex=ownerTracks.findIndex(track => track.id===id);
+      const playlistControls=ownerIndex>=0 && ownerPlaylist
+        ? `<h4 class="rr-sheet-heading">В плейлисте</h4>`
+          +button("playlist-track-up","Поднять выше","",`data-index="${ownerIndex}" ${ownerIndex===0 ? "disabled" : ""}`)
+          +button("playlist-track-down","Опустить ниже","",`data-index="${ownerIndex}" ${ownerIndex>=ownerTracks.length-1 ? "disabled" : ""}`)
+          +button("playlist-track-remove","Убрать из плейлиста","",`data-id="${id}"`)
+        : "";
       content=button("radio-by-track",withIcon("radio","Радио по треку"),"",`data-id="${id}"`)
         +button("play-next","Играть следующим","",`data-id="${id}"`)+button("enqueue","Добавить в очередь","",`data-id="${id}"`)
+        +button("playlist-add-open",withIcon("queue","Добавить в плейлист"),"",`data-id="${id}"`)
         +soundtrackButton(byId.get(id))
         +button("like",state.liked.has(id) ? "Убрать лайк" : "Поставить лайк","",`data-id="${id}"`)
         +button("dislike",state.disliked.has(id) ? "Убрать дизлайк" : "Поставить дизлайк","",`data-id="${id}"`)
         +(state.saved.has(id)
           ? button("delete-prompt",withIcon("trash","Удалить из загрузок"),"",`data-id="${id}"`)
           : state.pendingDownloads.has(id) ? loading("Загрузка…","rr-loading-compact")
-          : byId.get(id).audio ? button("save","Скачать","",`data-id="${id}"`) : "");
+          : byId.get(id).audio ? button("save","Скачать","",`data-id="${id}"`) : "")
+        +playlistControls;
     }
     overlay.innerHTML=`<section class="rr-sheet" role="dialog" aria-modal="true" aria-labelledby="rr-sheet-title">
       <div class="rr-between"><h3 id="rr-sheet-title" ${kind==="track" ? "data-original" : ""}>${escape(title)}</h3>${icon("close-sheet","close","Закрыть")}</div>${content}</section>`;
@@ -874,7 +1145,7 @@
 
   function saveUi() {
     try { localStorage.setItem("ui",JSON.stringify({chart:state.chart,effect:state.effect,covers:state.covers,
-      home:state.home,visual:homeEffects[state.visual].id})); }
+      home:state.home,visual:homeEffects[state.visual].id,communitySort:state.communitySort})); }
     catch {}
   }
   function restoreUi() {
@@ -884,6 +1155,7 @@
       if (effects.some(effect => effect.id===ui?.effect)) state.effect=ui.effect;
       if (typeof ui?.covers==="boolean") state.covers=ui.covers;
       if (homeChoices.some(([key])=>key===ui?.home)) state.home=ui.home;
+      if (communitySortChoices.some(([key])=>key===ui?.communitySort)) state.communitySort=ui.communitySort;
       const index=homeEffects.findIndex(effect=>effect.id===ui?.visual);
       if (index>=0) state.visual=index;
     } catch {}
@@ -958,6 +1230,72 @@
     region.querySelector(`[data-select="${id}"]`)?.focus({preventScroll:true});
   }
 
+  function addPlaylistTracks(list) {
+    for (const playlist of list || []) addTracks(playlist.tracks || []);
+  }
+  function syncCommunityFromMine(addMissing=false) {
+    const publicMine=new Map(state.mine.filter(playlist => playlist.is_public).map(playlist => [playlist.id,playlist]));
+    const next=[];
+    for (const item of state.community) {
+      if (item.mine && !publicMine.has(item.id)) continue;
+      const own=publicMine.get(item.id);
+      next.push(own ? {...item,...own,mine:true,is_public:true,tracks:own.tracks,
+        like_count:Math.max(0,Number(own.like_count) || 0),
+        liked:Boolean(own.liked)} : item);
+    }
+    if (addMissing) {
+      for (const own of publicMine.values()) {
+        if (!next.some(item => item.id===own.id)) next.unshift({...own,mine:true,is_public:true});
+      }
+    }
+    state.community=next;
+  }
+  function applyMinePayload(data, sync=true, addMissing=false) {
+    if (Array.isArray(data.mine)) {
+      state.mine=data.mine;
+      addPlaylistTracks(state.mine);
+      if (sync) syncCommunityFromMine(addMissing);
+    }
+    if (typeof data.author_name==="string") state.authorName=data.author_name;
+    state.mineLoaded=true;
+    state.mineError="";
+    if (data.new_id && state.playlist===data.old_id) state.playlist=data.new_id;
+    if (state.playlist && !minePlaylist(state.playlist) && !communityPlaylist(state.playlist)) state.playlist="";
+  }
+  function runPlaylistOp(op, payload, options={}) {
+    if (playlistBusy) return false;
+    playlistBusy=true;
+    sendPlaylist(op,payload,data => {
+      playlistBusy=false;
+      if (data.error) {
+        if (options.form) {
+          state.sheetError=data.error;
+          render();
+        } else {
+          notify(playlistErrorText(data.error));
+          render();
+        }
+        return;
+      }
+      state.sheetError="";
+      if (data.op==="like") {
+        applyMinePayload(data,true,false);
+        const target=state.community.find(item => item.id===data.id);
+        if (target) {
+          target.liked=Boolean(data.liked);
+          target.like_count=Math.max(0,Number(data.like_count) || 0);
+        }
+      } else if (data.op==="setAuthor") {
+        if (typeof data.author_name==="string") state.authorName=data.author_name;
+        applyMinePayload(data,true,false);
+      } else if (data.op!=="report") {
+        applyMinePayload(data,true,data.op==="publish");
+      }
+      if (options.onOk) options.onOk(data);
+      render();
+    });
+    return true;
+  }
   function selectOption(value) {
     const {id}=state.sheet;
     state.sheet=null;
@@ -975,7 +1313,10 @@
       send("language",{language:value});
     } else {
       state[id]=value;
-      if (id==="home" && value==="playlists") loadPlaylists();
+      if (id==="home") {
+        state.playlist="";
+        if (value==="playlists") { loadCommunity(); loadMine(); }
+      }
     }
     saveUi();
   }
@@ -994,8 +1335,9 @@
       state.page=control.dataset.page;
       state.game=null;
       state.browse="";
+      state.playlist="";
       if (state.page==="search" && state.query && !searchFeed.page && !searchFeed.loading) loadSearch();
-      if (state.page==="library" && state.library!=="liked") send("refreshFolder");
+      if (state.page==="library" && (state.library==="saved" || state.library==="games")) send("refreshFolder");
     },
     back,
     settings() { openPage("settings"); },
@@ -1068,11 +1410,26 @@
       state.searchType=control.dataset.kind;
       state.soundtrack="";
       state.soundtrackId="";
-      loadSearch();
+      state.playlist="";
+      if (state.searchType==="playlists") {
+        searchFeed=feed();
+        loadCommunity();
+      } else loadSearch();
     },
     "library-tab"(control) {
       state.library=control.dataset.kind;
-      if (state.library!=="liked") send("refreshFolder");
+      state.playlist="";
+      if (state.library==="saved" || state.library==="games") send("refreshFolder");
+      if (state.library==="playlists") {
+        if (state.playlistTab==="favorites") loadCommunity();
+        else loadMine();
+      }
+    },
+    "playlist-lib-tab"(control) {
+      state.playlistTab=control.dataset.kind==="favorites" ? "favorites" : "mine";
+      state.playlist="";
+      if (state.playlistTab==="favorites") loadCommunity();
+      else loadMine();
     },
     "open-game"(control) {
       state.game=byId.get(control.dataset.id);
@@ -1084,6 +1441,7 @@
       state.page="search";
       state.game=track;
       state.browse="";
+      state.playlist="";
       state.sheet=null;
       state.query=track.game;
       state.soundtrack=track.game;
@@ -1098,10 +1456,205 @@
       else loadSearch(true);
     },
     "refresh-home"() { loadHome(true); },
-    "open-playlist"(control) { state.playlist=control.dataset.id; render(); },
+    "community-sort"() { state.sheet={kind:"community-sort"}; },
+    "community-sort-option"(control) {
+      if (!communitySortChoices.some(([key])=>key===control.dataset.value)) return;
+      state.communitySort=control.dataset.value;
+      saveUi();
+      state.sheet=null;
+    },
+    "open-playlist"(control) { state.playlist=control.dataset.id; state.sheet=null; render(); },
     "close-playlist"() { state.playlist=""; render(); },
-    "play-playlist"() { const playlist=selectedPlaylist(); if (playlist?.tracks.length) start(playlist.tracks); },
-    "refresh-playlists"() { loadPlaylists(true); render(); },
+    "play-playlist"() { const playlist=currentPlaylist(); if (playlist?.tracks?.length) start(playlist.tracks); },
+    "refresh-playlists"() { loadCommunity(true); render(); },
+    "refresh-mine"() { loadMine(true); render(); },
+    "playlist-create"() {
+      state.sheet={kind:"playlist-create"};
+      state.playlistForm={};
+      state.sheetError="";
+    },
+    "playlist-create-submit"() {
+      const title=(overlay.querySelector("#rr-playlist-title")?.value || "").trim();
+      const description=(overlay.querySelector("#rr-playlist-desc")?.value || "").trim();
+      state.playlistForm={title,description};
+      if (!title) { state.sheetError="title"; render(); return; }
+      const payload={title,description};
+      const trackId=state.sheet?.trackId;
+      if (trackId) {
+        const track=byId.get(trackId);
+        if (track) payload.track=track;
+      }
+      runPlaylistOp("localCreate",payload,{form:true,onOk:data => {
+        const added=Boolean(data.track_added);
+        state.sheet=null;
+        state.playlistForm={};
+        notify(added ? "Трек добавлен в плейлист" : "Плейлист создан");
+      }});
+    },
+    "playlist-menu"(control) {
+      const id=control.dataset.id || state.sheet?.id;
+      if (!id) return;
+      state.sheet={kind:"playlist-menu",id};
+      state.sheetError="";
+    },
+    "playlist-rename"(control) {
+      const id=control.dataset.id || state.sheet?.id;
+      const playlist=minePlaylist(id);
+      if (!playlist) return;
+      state.sheet={kind:"playlist-rename",id};
+      state.playlistForm={title:playlist.title || ""};
+      state.sheetError="";
+    },
+    "playlist-rename-submit"() {
+      const id=state.sheet?.id;
+      const title=(overlay.querySelector("#rr-playlist-rename")?.value || "").trim();
+      state.playlistForm={title};
+      if (!id) return;
+      if (!title) { state.sheetError="title"; render(); return; }
+      runPlaylistOp("rename",{id,title},{form:true,onOk:() => {
+        state.sheet=null;
+        notify("Плейлист переименован");
+      }});
+    },
+    "playlist-describe"(control) {
+      const id=control.dataset.id || state.sheet?.id;
+      const playlist=minePlaylist(id);
+      if (!playlist) return;
+      state.sheet={kind:"playlist-describe",id};
+      state.playlistForm={description:playlist.description || ""};
+      state.sheetError="";
+    },
+    "playlist-describe-submit"() {
+      const id=state.sheet?.id;
+      const description=(overlay.querySelector("#rr-playlist-description")?.value || "").trim();
+      if (!id) return;
+      if (description.length>500) { state.sheetError="description"; render(); return; }
+      runPlaylistOp("describe",{id,description},{form:true,onOk:() => {
+        state.sheet=null;
+        notify("Описание сохранено");
+      }});
+    },
+    "playlist-publish"(control) {
+      const id=control.dataset.id || state.sheet?.id;
+      const playlist=minePlaylist(id);
+      if (!playlist) return;
+      if (!(playlist.tracks || []).length) { notify("В публичном плейлисте должен остаться хотя бы один трек"); return; }
+      if ((playlist.tracks || []).some(track => !isVizzedTrack(track))) { notify(playlistErrorText("local_track")); return; }
+      const author=(state.authorName || "").trim();
+      if (!author) {
+        state.sheet={kind:"playlist-publish",id};
+        state.playlistForm={authorName:""};
+        state.sheetError="";
+        return;
+      }
+      runPlaylistOp("publish",{id},{onOk:() => {
+        state.sheet=null;
+        notify("Плейлист опубликован");
+      }});
+    },
+    "playlist-publish-submit"() {
+      const id=state.sheet?.id;
+      const authorName=(overlay.querySelector("#rr-playlist-author")?.value || "").trim();
+      state.playlistForm={authorName};
+      if (!id) return;
+      if (!authorName) { state.sheetError="author_name"; render(); return; }
+      runPlaylistOp("publish",{id,author_name:authorName},{form:true,onOk:() => {
+        state.sheet=null;
+        state.playlistForm={};
+        notify("Плейлист опубликован");
+      }});
+    },
+    "playlist-unpublish"(control) {
+      const id=control.dataset.id || state.sheet?.id;
+      if (!id) return;
+      state.sheet={kind:"playlist-unpublish",id};
+      state.sheetError="";
+    },
+    "playlist-unpublish-confirm"() {
+      const id=state.sheet?.id;
+      if (!id) return;
+      runPlaylistOp("unpublish",{id},{form:true,onOk:() => {
+        state.sheet=null;
+        notify("Плейлист теперь приватный");
+      }});
+    },
+    "playlist-delete-prompt"(control) {
+      const id=control.dataset.id || state.sheet?.id;
+      if (!id) return;
+      const returnTrack=state.sheet?.kind==="playlist-pick" ? state.sheet.trackId : "";
+      state.sheet={kind:"playlist-delete",id,returnTrack};
+      state.sheetError="";
+    },
+    "playlist-delete-confirm"() {
+      const id=state.sheet?.id;
+      if (!id) return;
+      runPlaylistOp("delete",{id},{form:true,onOk:() => {
+        const returnTrack=state.sheet?.returnTrack || "";
+        state.sheet=returnTrack ? {kind:"playlist-pick",trackId:returnTrack} : null;
+        notify("Плейлист удалён");
+      }});
+    },
+    "playlist-pick-create"() {
+      const trackId=state.sheet?.trackId || "";
+      state.sheet={kind:"playlist-create",trackId};
+      state.playlistForm={};
+      state.sheetError="";
+    },
+    "playlist-add-open"(control) {
+      const id=control.dataset.id || state.sheet?.id;
+      if (!id) return;
+      state.sheet={kind:"playlist-pick",trackId:id};
+      state.sheetError="";
+      if (!state.mineLoaded && !state.mineLoading) loadMine(true);
+    },
+    "playlist-add-track"(control) {
+      const id=control.dataset.id;
+      const trackId=state.sheet?.trackId;
+      const track=byId.get(trackId);
+      if (!id || !track) return;
+      runPlaylistOp("trackAdd",{id,track},{onOk:() => {
+        state.sheet=null;
+        notify("Трек добавлен в плейлист");
+      }});
+    },
+    "playlist-like"(control) {
+      const id=control.dataset.id;
+      const playlist=communityPlaylist(id) || minePlaylist(id);
+      if (!playlist) return;
+      runPlaylistOp("like",{id,liked:!playlist.liked},{onOk:data => {
+        notify(data.liked ? "Добавлено в избранное" : "Убрано из избранного");
+      }});
+    },
+    "playlist-report"(control) {
+      const id=control.dataset.id || state.sheet?.id;
+      if (!id) return;
+      state.sheet={kind:"playlist-report",id};
+      state.playlistForm={reason:""};
+      state.sheetError="";
+    },
+    "playlist-report-submit"() {
+      const id=state.sheet?.id;
+      const reason=(overlay.querySelector("#rr-report-reason")?.value || "").trim();
+      state.playlistForm={reason};
+      if (!id) return;
+      if (reason.length>300) return;
+      runPlaylistOp("report",{id,reason},{form:true,onOk:() => {
+        state.sheet=null;
+        state.playlistForm={};
+        notify("Жалоба отправлена");
+      }});
+    },
+    "playlist-track-up"(control) { movePlaylistTrack(Number(control.dataset.index),-1); },
+    "playlist-track-down"(control) { movePlaylistTrack(Number(control.dataset.index),1); },
+    "playlist-track-remove"(control) {
+      const owner=state.sheet?.playlist ? minePlaylist(state.sheet.playlist) : currentPlaylist();
+      const trackId=control.dataset.id;
+      if (!owner || !trackId) return;
+      runPlaylistOp("trackRemove",{id:owner.id,trackId},{onOk:() => {
+        state.sheet=null;
+        notify("Трек убран из плейлиста");
+      }});
+    },
     "play-home-game"(control) {
       const games=homeTracks();
       const index=games.findIndex(track=>track.id===control.dataset.id);
@@ -1115,6 +1668,11 @@
         startDownloads(id);
         return;
       }
+      const playlist=state.playlist ? currentPlaylist() : null;
+      if (playlist?.tracks?.some(track => track.id===id)) {
+        start(playlist.tracks,id);
+        return;
+      }
       const home=state.page==="radio" && !state.game;
       start(home ? homeTracks() : activeList(),id,home && homeFeeds.has(state.home) ? state.home : "");
     },
@@ -1125,7 +1683,7 @@
       else start(activeList());
     },
     "play-game"() { start(activeList()); },
-    "track-menu"(control) { state.sheet={kind:"track",id:control.dataset.id}; },
+    "track-menu"(control) { state.sheet={kind:"track",id:control.dataset.id,playlist:state.playlist || ""}; state.sheetError=""; },
     "close-sheet"() { state.sheet=null; },
     like(control) { withTrack(control,"like"); },
     dislike(control) { withTrack(control,"dislike"); },
@@ -1162,6 +1720,13 @@
   function reorder(index,offset) {
     send("move",{from:index,to:index+offset});
     state.sheet=null;
+  }
+  function movePlaylistTrack(index,delta) {
+    const owner=state.sheet?.playlist ? minePlaylist(state.sheet.playlist) : currentPlaylist();
+    if (!owner) return;
+    runPlaylistOp("trackMove",{id:owner.id,index,delta},{onOk:() => {
+      if (state.sheet?.kind==="track") state.sheet=null;
+    }});
   }
 
   let pointerStart = null;
@@ -1357,17 +1922,25 @@
   }
 
   root.addEventListener("input",event => {
-    if (event.target.id==="rr-pick-search") {
+    if (event.target.matches?.("[data-playlist-field]")) {
+      state.playlistForm[event.target.dataset.playlistField]=event.target.value;
+    } else if (event.target.id==="rr-pick-search") {
       overlay.querySelector(".rr-pick-list").innerHTML=platformChoices(event.target.value);
       localize(overlay.querySelector(".rr-pick-list"));
     } else if (event.target.id==="rr-query") {
       state.query=event.target.value;
       state.soundtrack="";
       state.soundtrackId="";
-      searchFeed=feed();
+      state.playlist="";
       clearTimeout(searchTimeout);
-      main.querySelector(".rr-results").replaceChildren();
-      searchTimeout=setTimeout(() => { loadSearch(); updateSearchResults(); },400);
+      if (state.searchType==="playlists" && !state.game) {
+        loadCommunity();
+        searchTimeout=setTimeout(() => { updateSearchResults(); },120);
+      } else {
+        searchFeed=feed();
+        main.querySelector(".rr-results").replaceChildren();
+        searchTimeout=setTimeout(() => { loadSearch(); updateSearchResults(); },400);
+      }
     } else if (event.target.classList.contains("rr-seek")) {
       playerPanel.querySelector("[data-position]").textContent=time(Number(event.target.value));
     }
@@ -1390,6 +1963,11 @@
     if (control.id==="rr-covers") {
       state.covers=control.checked;
       saveUi();
+    }
+    if (control.id==="rr-author-name") {
+      const authorName=control.value.trim();
+      if (authorName===state.authorName) return;
+      runPlaylistOp("setAuthor",{authorName},{onOk:() => notify("Имя автора сохранено")});
     }
     if (control.id==="rr-auto-download") send("autoDownload",{enabled:control.checked});
     if (control.id==="rr-facts") send("interestingFacts",{enabled:control.checked});
@@ -1414,7 +1992,7 @@
   function discardQueueOnly(oldIds) {
     const retained=new Set([...state.queue,...state.liked,...state.disliked,...state.saved,state.game?.id,state.sheet?.id]);
     for (const track of [...state.likedGames.values(),...state.dislikedGames.values()]) retained.add(track.id);
-    for (const playlist of state.playlists) for (const track of playlist.tracks) retained.add(track.id);
+    for (const playlist of [...state.mine,...state.community]) for (const track of playlist.tracks || []) retained.add(track.id);
     for (const model of [searchFeed,...homeFeeds.values(),...topFeeds.values()]) {
       for (const track of model.rows) retained.add(track.id);
     }
@@ -1484,6 +2062,7 @@
     state.indexProgress=Math.max(0,Math.min(100,Number(data.indexProgress)||0));
     state.language=data.language || state.language;
     state.version=data.version || state.version;
+    if (typeof data.authorName==="string") state.authorName=data.authorName;
     state.downloadFolder=data.downloadFolder || state.downloadFolder;
     state.customFolder=data.customFolder;
     state.folderAccess=Boolean(data.folderAccess);
@@ -1502,7 +2081,10 @@
     }
     discardQueueOnly(oldQueue);
     state.pendingDownloads=new Set(data.pendingDownloads);
-    if (firstState && state.home==="playlists") loadPlaylists();
+    if (firstState) {
+      loadMine(true);
+      if (state.home==="playlists") loadCommunity();
+    }
     if (current()?.id!==oldId) { state.position=0; state.duration=0; }
     updateFullControls();
     if (state.fullEffect && wasPlaying!==state.playing &&
@@ -1545,22 +2127,43 @@
     RetroVisuals.frame(visibleCanvas(),data.pcm);
   }
 
-  function applyPlaylists(data) {
-    if (data.token!==playlistsToken) return;
-    clearTimeout(playlistsTimer);
-    playlistsRetries=0;
-    state.playlistsLoading=false;
-    state.playlistsError=data.error || "";
-    if (!data.error) {
-      state.playlists=Array.isArray(data.playlists) ? data.playlists : [];
-      for (const playlist of state.playlists) addTracks(playlist.tracks || []);
-      if (!state.playlists.some(playlist => playlist.id===state.playlist)) state.playlist="";
+  function applyCommunityData(data) {
+    if (data.token!==communityToken) return;
+    clearTimeout(communityTimer);
+    communityRetries=0;
+    state.communityLoading=false;
+    if (Array.isArray(data.community)) {
+      state.community=data.community;
+      addPlaylistTracks(state.community);
     }
-    state.playlistsLoaded=true;
+    if (Array.isArray(data.mine) || typeof data.author_name==="string") applyMinePayload(data,false);
+    state.communityError=data.error || "";
+    state.communityLoaded=true;
+    if (state.playlist && state.page==="radio" && state.home==="playlists" && !selectedPlaylist()) state.playlist="";
     render();
-    if (!data.error && playlistsPending) {
-      playlistsPending=false;
-      loadPlaylists(true);
+  }
+  function applyMineData(data) {
+    if (data.token!==mineToken) return;
+    clearTimeout(mineTimer);
+    state.mineLoading=false;
+    state.mineError=data.error || "";
+    if (!data.error) applyMinePayload(data,false);
+    state.mineLoaded=true;
+    if (state.page==="library" || state.sheet?.kind==="playlist-pick") render();
+  }
+  function applyPlaylists(data) {
+    if (data.op==="community") { applyCommunityData(data); return; }
+    if (data.op==="mine") { applyMineData(data); return; }
+    const callback=playlistCallbacks.get(data.token);
+    playlistCallbacks.delete(data.token);
+    playlistBusy=false;
+    if (callback) {
+      callback(data);
+      return;
+    }
+    if (data.error) {
+      notify(playlistErrorText(data.error));
+      render();
     }
   }
 
@@ -1571,11 +2174,10 @@
     if (name==="progress") applyProgress(data);
     if (name==="playlists") applyPlaylists(data);
     if (name==="playlistsUpdated") {
-      state.playlistsLoaded=false;
-      if (state.home==="playlists") {
-        if (state.playlistsLoading) playlistsPending=true;
-        else loadPlaylists(true);
-      }
+      state.communityLoaded=false;
+      state.mineLoaded=false;
+      loadMine(true);
+      if (state.home==="playlists") loadCommunity(true);
     }
     if (name==="message") notify(data);
     if (name==="fullInsets") {

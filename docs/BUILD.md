@@ -69,7 +69,8 @@ keyPassword=...
 
 - Индекс рекомендаций собирается `tools/track-analyzer/build-preview-index.py` и публикуется в GitHub Releases репозитория `DuckWader/retroradio-index` (тег `index`).
 - Каталог игр: `app/src/preview/assets/mega-catalog.js` (лежит в APK, ~240 КБ).
-- Подборки скачиваются с GitHub при запуске, индекс рекомендаций — по кнопке (с прогрессом в шторке и на главной); URL задаются в `gradle.properties` (`betaIndexUrl`, `playlistsUrl`).
+- Плейлисты сообщества загружаются с API на хостинге при открытии главной; личные плейлисты хранятся на устройстве. Исходники API — `server/playlists-api` (PHP 8 + MySQL), адрес задаётся в `gradle.properties` (`communityApiUrl`).
+- Индекс рекомендаций скачивается с GitHub по кнопке (с прогрессом в шторке и на главной); URL задаётся в `gradle.properties` (`betaIndexUrl`).
 - `beta-radio.bin` в APK не входит: приложение скачивает его (~38 МБ, формат v2), проверяет размер и SHA-256 и кеширует. Для полностью офлайн-сборки файл можно положить в `app/src/preview/assets`.
 - После публикации нового индекса увеличьте `version` в `publish-index.py`; приложение обновит кеш по `betaIndexUrl`.
 
@@ -79,7 +80,7 @@ keyPassword=...
 
 1. `.\gradlew.bat :app:lintStoreRelease` — без ошибок.
 2. Установить `app-store-release.apk` на чистое устройство.
-3. Проверить: запуск, радио, поиск, топы, подборки, плеер, скачивание, смену языка.
+3. Проверить: запуск, радио, поиск, топы, плейлисты сообщества и личные плейлисты, плеер, скачивание, смену языка.
 4. Проверить `versionCode`/`versionName` и подпись:
    ```powershell
    & "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs app\build\outputs\apk\store\release\app-store-release.apk

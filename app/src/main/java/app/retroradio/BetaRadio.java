@@ -61,6 +61,8 @@ final class BetaRadio {
     private record Candidate(int index, int freshness, double priority) {}
     private final Game[] games;
     private final Song[] songs;
+    private final String[] gameLower;
+    private final int[] firstSong;
     private final Map<String,Integer> byId = new HashMap<>();
     private final short[] gameFeatures, songFeatures;
     private final int dims, scale;
@@ -74,13 +76,18 @@ final class BetaRadio {
         if (dims <= 0 || dims > 512 || scale <= 0 || scale > 16000) {
             throw new IOException("Invalid beta catalogue format");
         }
+        gameLower = new String[games.length];
+        firstSong = new int[games.length];
+        Arrays.fill(firstSong, -1);
         for (int i=0; i<games.length; i++) {
             String name=string(in), platform=string(in);
             games[i]=new Game(name, platform, platform+"|"+name.trim().toLowerCase(Locale.ROOT));
+            gameLower[i]=name.toLowerCase(Locale.ROOT);
         }
         for (int i=0; i<songs.length; i++) {
             songs[i]=new Song(string(in),string(in),in.readInt(),in.readInt(),string(in));
             byId.put(songs[i].id,i);
+            if (firstSong[songs[i].game] < 0) firstSong[songs[i].game]=i;
         }
         gameFeatures=shorts(in,games.length*dims);
         songFeatures=shorts(in,songs.length*dims);
@@ -254,11 +261,87 @@ final class BetaRadio {
         return result;
     }
     private void append(int index,List<VizzedCatalog.Track> rows,int[] counts) {
+        rows.add(track(index));
+        counts[songs[index].game]++;
+    }
+
+    private VizzedCatalog.Track track(int index) {
         Song s=songs[index];
         Game g=games[s.game];
         String base=VizzedCatalog.HOST+"/videogames/"+g.platform+"/";
-        rows.add(new VizzedCatalog.Track(s.id,s.title,g.name,"",g.platform,"",s.seconds,
-                base+"music/"+s.path,base+"screenshot/"+Uri.encode(g.name)+"-1.png",""));
-        counts[s.game]++;
+        return new VizzedCatalog.Track(s.id,s.title,g.name,"",g.platform,"",s.seconds,
+                base+"music/"+s.path,base+"screenshot/"+Uri.encode(g.name)+"-1.png","");
+    }
+
+    /** Searches the downloaded catalogue locally, so browsing does not depend on Vizzed latency. */
+    VizzedCatalog.Page search(String query, String platform, String exactGame, int page,
+                              boolean gamesOnly) {
+        if (page > 1) return new VizzedCatalog.Page(List.of(), 1);
+        String selectedPlatform=platform == null ? "" : platform.trim();
+        String exact=exactGame == null ? "" : exactGame.trim().toLowerCase(Locale.ROOT);
+        String text=query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        if (exact.isEmpty() && text.isEmpty()) return new VizzedCatalog.Page(List.of(), 1);
+        String[] tokens=text.isEmpty() ? new String[0] : text.split("\\s+");
+        final int limit=120;
+        var result=new ArrayList<VizzedCatalog.Track>(Math.min(limit,40));
+        if (!exact.isEmpty()) {
+            for (int i=0; i<songs.length && result.size()<limit; i++) {
+                String g=gameLower[songs[i].game];
+                if (!g.equals(exact)) continue;
+                if (!selectedPlatform.isEmpty() && !selectedPlatform.equals(games[songs[i].game].platform)) continue;
+                result.add(track(i));
+            }
+            return new VizzedCatalog.Page(result, 1);
+        }
+        if (gamesOnly) {
+            for (int gi=0; gi<games.length && result.size()<limit; gi++) {
+                if (!selectedPlatform.isEmpty() && !selectedPlatform.equals(games[gi].platform)) continue;
+                if (firstSong[gi] < 0 || !matches(gameLower[gi], tokens)) continue;
+                result.add(track(firstSong[gi]));
+            }
+            return new VizzedCatalog.Page(result, 1);
+        }
+        boolean[] used=new boolean[songs.length];
+        for (int i=0; i<songs.length && result.size()<limit; i++) {
+            Song s=songs[i];
+            if (!selectedPlatform.isEmpty() && !selectedPlatform.equals(games[s.game].platform)) continue;
+            if (!matchesIgnoreCase(s.title, tokens)) continue;
+            used[i]=true;
+            result.add(track(i));
+        }
+        for (int i=0; i<songs.length && result.size()<limit; i++) {
+            if (used[i]) continue;
+            Song s=songs[i];
+            if (!selectedPlatform.isEmpty() && !selectedPlatform.equals(games[s.game].platform)) continue;
+            if (!matches(gameLower[s.game], tokens)) continue;
+            used[i]=true;
+            result.add(track(i));
+        }
+        return new VizzedCatalog.Page(result, 1);
+    }
+
+    private static boolean matches(String lower, String[] tokens) {
+        for (String token : tokens) if (!lower.contains(token)) return false;
+        return true;
+    }
+
+    private static boolean matchesIgnoreCase(String value, String[] tokens) {
+        for (String token : tokens) if (!containsIgnoreCase(value, token)) return false;
+        return true;
+    }
+
+    private static boolean containsIgnoreCase(String value, String lowerNeedle) {
+        int length=lowerNeedle.length();
+        if (length==0) return true;
+        outer:
+        for (int i=0; i+length<=value.length(); i++) {
+            for (int j=0; j<length; j++) {
+                char actual=value.charAt(i+j);
+                char expected=lowerNeedle.charAt(j);
+                if (actual!=expected && Character.toLowerCase(actual)!=expected) continue outer;
+            }
+            return true;
+        }
+        return false;
     }
 }
